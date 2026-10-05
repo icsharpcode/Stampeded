@@ -68,7 +68,8 @@ public static class ExternalTool
 	/// non-zero exit; returns stdout. Cancellation kills the process tree (CliWrap).</summary>
 	public static async Task<string> RunAsync(
 		string exe, IReadOnlyList<string> args, string workingDir, CancellationToken ct = default,
-		IReadOnlyDictionary<string, string>? env = null, IReadOnlyList<int>? okExitCodes = null)
+		IReadOnlyDictionary<string, string>? env = null, IReadOnlyList<int>? okExitCodes = null,
+		bool logCommand = true)
 	{
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		CliWrap.Buffered.BufferedCommandResult result;
@@ -104,8 +105,9 @@ public static class ExternalTool
 		if (argsText.Length > 160)
 			argsText = argsText[..160] + "...";
 		bool failed = result.ExitCode != 0 && okExitCodes?.Contains(result.ExitCode) != true;
-		CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode} ({watch.ElapsedMilliseconds} ms)"
-			+ (failed ? ": " + FailureReason(result.StandardError, result.StandardOutput) : ""));
+		if (logCommand)
+			CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode} ({watch.ElapsedMilliseconds} ms)"
+				+ (failed ? ": " + FailureReason(result.StandardError, result.StandardOutput) : ""));
 		if (failed)
 			throw new ToolFailedException(exe, result.ExitCode, result.StandardError, result.StandardOutput);
 		return result.StandardOutput;
