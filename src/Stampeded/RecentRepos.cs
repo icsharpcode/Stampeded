@@ -39,4 +39,9 @@ public static class RecentRepos
 			// Recents are a convenience; never fail an open over them.
 		}
 	}
+
+	/// <summary>Takes a path off the list; the folder itself is not touched. Throws when the
+	/// list cannot be written: unlike an open, this was asked for, so its failure is the answer.</summary>
+	public static void Remove(string repoPath)
+		=> File.WriteAllLines(FilePath, Load().Where(p => p != repoPath));
 }

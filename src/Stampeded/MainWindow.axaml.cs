@@ -310,13 +310,13 @@ public partial class MainWindow : Window
 	void OnPruneWorktrees(object? s, EventArgs e) => App.Workspace?.PruneWorktreeCacheAsync().HandleExceptions();
 
 	/// <summary>The repositories opened before. A menu item has no ItemsSource to bind the list
-	/// to, so it is built when the menu opens - which is also the moment it can have grown since
-	/// the window was created.</summary>
+	/// to, so it is built when the menu opens, from the file: the start page can take a
+	/// repository off the list while this window is open.</summary>
 	void FillRecentMenu()
 	{
 		var items = recentMenu.Menu!.Items;
 		items.Clear();
-		foreach (string path in Vm?.Recent ?? Enumerable.Empty<string>())
+		foreach (string path in RecentRepos.Load())
 		{
 			var item = new NativeMenuItem { Header = path };
 			item.Click += (_, _) => App.OpenRepositoryAsync(path).HandleExceptions();

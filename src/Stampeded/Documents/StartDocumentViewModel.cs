@@ -202,7 +202,7 @@ public class StartDocumentViewModel : Document
 	public ObservableCollection<PrepareItem> PrepareItems { get; } = [];
 	public PrListPaneViewModel PrList { get; }
 
-	readonly IReadOnlyList<string> rawRecents = RecentRepos.Load();
+	IReadOnlyList<string> rawRecents = RecentRepos.Load();
 
 	IReadOnlyList<BranchInfo> rawBranches = [];
 	IReadOnlyList<BranchInfo> rawStashes = [];
@@ -980,6 +980,25 @@ public class StartDocumentViewModel : Document
 	}
 
 	public void OpenRecent(string path) => App.OpenRepositoryAsync(path).HandleExceptions();
+
+	/// <summary>Takes a repository off the list. Only the list changes; opening the repository
+	/// again puts it back.</summary>
+	public void RemoveRecent(string path)
+	{
+		try
+		{
+			RecentRepos.Remove(path);
+			State.Status = $"Removed {path} from the list of repositories. The folder itself is untouched.";
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			State.Status = $"Could not remove {path} from the list of repositories: {ex.Message}";
+		}
+		// Read back rather than edited in memory, so the list shows what the file holds
+		// whichever way the write went.
+		rawRecents = RecentRepos.Load();
+		FilterRecents();
+	}
 
 	public void OpenPrOnHost(PrSummary pr)
 		=> workspace.OpenPrOnHostAsync(pr.Number).HandleExceptions();

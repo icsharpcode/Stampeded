@@ -126,7 +126,14 @@
       </StackPanel>
       <ListBox x:Name="RecentList" ItemsSource="{Binding Recents}" DoubleTapped="OnRecentDoubleTapped"
                TextInput="OnListTextInput" KeyDown="OnListKeyDown"
-               FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+               FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ContextMenu>
+          <ContextMenu Opening="OnRecentMenuOpening">
+            <MenuItem Header="Remove..." Click="OnRecentRemove"
+                      ToolTip.Tip="Take this repository off the list. The folder itself is not touched." />
+          </ContextMenu>
+        </ListBox.ContextMenu>
+      </ListBox>
     </DockPanel>
     <DockPanel Grid.Column="2">
       <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="*,Auto">

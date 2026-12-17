@@ -352,6 +352,27 @@ public partial class StartDocumentView : UserControl
 			vm.OpenRecent(path);
 	}
 
+	/// <summary>The menu's one item acts on the selected row, so with none selected - a
+	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
+	void OnRecentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+		=> e.Cancel = RecentList.SelectedItem is null;
+
+	void OnRecentRemove(object? sender, RoutedEventArgs e) => ConfirmRemoveRecentAsync().HandleExceptions();
+
+	async Task ConfirmRemoveRecentAsync()
+	{
+		if (Vm is not { } vm || RecentList.SelectedItem is not string path)
+			return;
+		if (TopLevel.GetTopLevel(this) is not Window owner)
+			return;
+		bool go = await new ConfirmWindow("Remove repository",
+			$"Are you sure you want to remove {path} from the list of Repositories?\n\n"
+				+ "The folder itself is not touched.",
+			"Remove").ShowDialog<bool>(owner);
+		if (go)
+			vm.RemoveRecent(path);
+	}
+
 	void OnOpenRepository(object? sender, RoutedEventArgs e) => PickRepositoryAsync().HandleExceptions();
 
 	async Task PickRepositoryAsync()
