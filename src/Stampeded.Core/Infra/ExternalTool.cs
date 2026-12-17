@@ -66,7 +66,13 @@ public static class ExternalTool
 		CliWrap.Buffered.BufferedCommandResult result;
 		try
 		{
-			result = await CliWrap.Cli.Wrap(exe)
+			// On the thread pool, never on the caller's thread. Starting a process ends in asking
+			// whether it has exited, which is a wait, and a wait on a UI thread pumps messages
+			// through COM's modal loop - which takes a pending WM_SYSCOMMAND out of the queue
+			// and drops it. A minimized window activated from the taskbar has its restore
+			// command queued at exactly that moment, so a command started while handling the
+			// activation left the window minimized however often its button was clicked.
+			result = await Task.Run(async () => await CliWrap.Cli.Wrap(exe)
 				.WithArguments(args)
 				.WithWorkingDirectory(workingDir)
 				.WithEnvironmentVariables(builder => {
@@ -75,7 +81,7 @@ public static class ExternalTool
 						builder.Set(key, value);
 				})
 				.WithValidation(CommandResultValidation.None)
-				.ExecuteBufferedAsync(ct);
+				.ExecuteBufferedAsync(ct));
 		}
 		catch (System.ComponentModel.Win32Exception)
 		{
