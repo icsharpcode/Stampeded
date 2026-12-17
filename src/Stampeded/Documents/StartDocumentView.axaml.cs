@@ -352,6 +352,11 @@ public partial class StartDocumentView : UserControl
 			vm.OpenRecent(path);
 	}
 
+	/// <summary>The menu's one item acts on the selected row, so with none selected - a
+	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
+	void OnRecentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+		=> e.Cancel = RecentList.SelectedItem is null;
+
 	void OnRecentRemove(object? sender, RoutedEventArgs e) => ConfirmRemoveRecentAsync().HandleExceptions();
 
 	async Task ConfirmRemoveRecentAsync()
