@@ -352,6 +352,22 @@ public partial class StartDocumentView : UserControl
 			vm.OpenRecent(path);
 	}
 
+	void OnRecentRemove(object? sender, RoutedEventArgs e) => ConfirmRemoveRecentAsync().HandleExceptions();
+
+	async Task ConfirmRemoveRecentAsync()
+	{
+		if (Vm is not { } vm || RecentList.SelectedItem is not string path)
+			return;
+		if (TopLevel.GetTopLevel(this) is not Window owner)
+			return;
+		bool go = await new ConfirmWindow("Remove repository",
+			$"Are you sure you want to remove {path} from the list of Repositories?\n\n"
+				+ "The folder itself is not touched.",
+			"Remove").ShowDialog<bool>(owner);
+		if (go)
+			vm.RemoveRecent(path);
+	}
+
 	void OnOpenRepository(object? sender, RoutedEventArgs e) => PickRepositoryAsync().HandleExceptions();
 
 	async Task PickRepositoryAsync()

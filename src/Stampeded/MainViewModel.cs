@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-
 using CommunityToolkit.Mvvm.ComponentModel;
 
 using Dock.Model.Controls;
@@ -13,8 +11,6 @@ public partial class MainViewModel : ObservableObject
 	public IRootDock Layout { get; }
 
 	public BusyTracker Busy { get; }
-
-	public ObservableCollection<string> Recent { get; }
 
 	[ObservableProperty]
 	string windowTitle = "Stampeded!";
@@ -139,7 +135,6 @@ public partial class MainViewModel : ObservableObject
 		// step - but nothing set it, so a remembered zoom has to hand it over here.
 		ZoomState.Set(Zoom);
 		RecentRepos.Record(Program.RepoPath);
-		Recent = new(RecentRepos.Load());
 		var workspace = new ReviewWorkspace(Program.RepoPath, Program.Host);
 		Busy = workspace.Busy;
 		App.Workspace = workspace;
