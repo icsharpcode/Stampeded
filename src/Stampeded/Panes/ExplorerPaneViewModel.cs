@@ -52,8 +52,10 @@ public partial class ExplorerPaneViewModel : Tool
 	[ObservableProperty]
 	string sinceLastPassTip = "";
 
-	/// <summary>The heading over the file list, carrying how much there is to read. It counts
-	/// what the list holds, so in a scope it is the scope's size and not the review's.</summary>
+	/// <summary>The heading over the file list, carrying how far the reading has got: the files
+	/// marked viewed over the files there are, so progress is visible without scrolling the list
+	/// for its check marks. It counts what the list holds, so in a scope it is the scope's size
+	/// and not the review's.</summary>
 	[ObservableProperty]
 	string changedFilesHeader = "CHANGED FILES";
 
@@ -100,15 +102,26 @@ public partial class ExplorerPaneViewModel : Tool
 		Browser = new FileBrowserPaneViewModel(workspace);
 		workspace.Scopes.Changed += () => Dispatcher.UIThread.Post(UpdateCommitScope);
 		workspace.ReviewChanged += () => Dispatcher.UIThread.Post(UpdateCommitScope);
+		// A viewed mark changes the count without the review or its scope changing.
+		workspace.ViewedChanged += (_, _) => Dispatcher.UIThread.Post(UpdateChangedFilesHeader);
 		UpdateCommitScope();
+	}
+
+	void UpdateChangedFilesHeader()
+	{
+		if (workspace.HeadSha is null)
+		{
+			ChangedFilesHeader = "CHANGED FILES";
+			return;
+		}
+		int viewed = workspace.Files.Count(f => workspace.Store.IsViewed(f.Path));
+		ChangedFilesHeader = $"CHANGED FILES  ({viewed} / {workspace.Files.Count})";
 	}
 
 	void UpdateCommitScope()
 	{
 		HasReview = workspace.HeadSha is not null;
-		ChangedFilesHeader = workspace.HeadSha is null
-			? "CHANGED FILES"
-			: $"CHANGED FILES  ({workspace.Files.Count})";
+		UpdateChangedFilesHeader();
 		HasPullRequest = workspace.CurrentPr is not null;
 		PrNumber = workspace.CurrentPr is { } current ? $"#{current.Number}" : "";
 		PrTitle = workspace.CurrentPr?.Title ?? "";
