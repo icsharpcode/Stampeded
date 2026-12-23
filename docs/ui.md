@@ -699,6 +699,28 @@ spinners rather than running a second clock.
 `PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` used by both the Explorer and
 the Overview, marking the one in use with `•` and enabling only the available ones.
 
+### Copying what a row names - CopyMenu
+
+Whatever names something can be copied from wherever it is shown: a commit's hash, a branch, a pull
+request's number and link, a file's names, a remote's address. No view writes its own `Copy ...`
+items. `CopyMenu.Register()` (called from `App`) puts one tunnelling class handler on
+`ContextRequested` for every `TopLevel`; it walks from the control under the pointer up to the
+control whose context menu is about to open, and asks `CopyMenu.For(dataContext)` what the first
+data context on the way offers.
+
+- **A new row type gets its items in `CopyMenu.For`** - one `switch` arm, keyed on the row's type.
+  The same row in two lists (a `CommitRow` in Commits and in History) offers the same there.
+- **The items join the menu the control already has**, after a separator, tagged so the next
+  opening can remove them again - a list's `ContextMenu` is one object for all its rows. Where the
+  control has no menu, the items are the menu.
+- **The search stops at the menu's owner**: the file tree's menu is about files, not about the
+  review the tree sits in. It also stops at anything with a `ContextFlyout` - a `TextBox` and a
+  `SelectableTextBlock` already copy - and inside a menu or popup.
+- **The text is asked for on click** (`CopyItem.Text` is a `Func<Task<string?>>`), because a pull
+  request's link is a question to the host and a remote's address one to git.
+- The Explorer, the Overview and the Review document stand for the review as a whole and offer its
+  facts: pull request, branches or revisions, head and base hashes, remote, repository and worktree.
+
 ## Things that will bite a maintainer
 
 1. **`TextEditor.ScrollToVerticalOffset` does nothing in AvaloniaEdit 12.** Always go through the

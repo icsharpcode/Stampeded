@@ -249,6 +249,7 @@ public class App : Application
 	{
 		// Before any window exists, so nothing is built in one theme and repainted in another.
 		Themes.ThemeManager.Current.Load();
+		CopyMenu.Register();
 		if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
 			desktop.MainWindow = new MainWindow();

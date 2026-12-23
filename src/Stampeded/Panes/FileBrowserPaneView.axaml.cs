@@ -45,21 +45,4 @@ public partial class FileBrowserPaneView : UserControl
 			Tree.SelectedItem = node;
 		}
 	}
-
-	void OnContextMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
-	{
-		var target = CopyTarget;
-		bool hasTarget = target is not null;
-		CopyFileNameItem.IsEnabled = hasTarget;
-		CopyPathItem.IsEnabled = hasTarget;
-		CopyRelativePathItem.IsEnabled = hasTarget;
-	}
-
-	FilePathCopyTarget? CopyTarget => Tree.SelectedItem is FsNode node ? PathCopy.ForAbsolute(node.AbsPath) : null;
-
-	void OnCopyFileName(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => PathCopy.CopyFileName(this, CopyTarget);
-
-	void OnCopyPath(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => PathCopy.CopyPath(this, CopyTarget);
-
-	void OnCopyRelativePath(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => PathCopy.CopyRelativePath(this, CopyTarget);
 }
