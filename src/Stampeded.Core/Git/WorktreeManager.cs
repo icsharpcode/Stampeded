@@ -29,7 +29,7 @@ public sealed class WorktreeManager(string repoPath)
 			{
 				if (keep.Contains(Path.GetFileName(dir)))
 					continue;
-				Directory.Delete(dir, recursive: true);
+				DirectoryTree.Delete(dir);
 				removed++;
 			}
 		}
@@ -80,7 +80,7 @@ public sealed class WorktreeManager(string repoPath)
 		{
 			if (!names.Contains(Path.GetFileName(dir)))
 				continue;
-			Directory.Delete(dir, recursive: true);
+			DirectoryTree.Delete(dir);
 			removed++;
 		}
 		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, ct);
