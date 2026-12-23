@@ -1432,8 +1432,12 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		{
 			foreach (var checkout in await Git.ListWorktreesAsync(ct))
 			{
-				if (checkout.Branch == headRef && await Git.IsDirtyAsync(checkout.Path, ct))
+				if (checkout.Branch != headRef || !await Git.IsDirtyAsync(checkout.Path, ct))
+					continue;
+				if (!await Git.IsBehindBranchAsync(checkout.Path, ct))
 					return checkout.Path;
+				CliLog.Write("action", $"local range: {checkout.Path} is behind {headRef}; "
+					+ "its files are older commits, not uncommitted work, and are not read");
 			}
 		}
 		catch (ToolFailedException)

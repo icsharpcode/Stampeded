@@ -572,6 +572,23 @@ public sealed class GitService(string repoPath)
 		return checkouts;
 	}
 
+	/// <summary>
+	/// Whether a checkout's files are older than the branch it has checked out. A branch can
+	/// be in two checkouts ("git checkout --ignore-other-worktrees"), and a commit made in one
+	/// moves the branch under the other: its files stay where they were, and git reports the
+	/// whole distance to the new tip as changes waiting to be committed there. Those are not
+	/// uncommitted work, they are commits the checkout has not received. The checkout's own
+	/// HEAD log tells the two apart: it ends at the commit this checkout last moved to.
+	/// </summary>
+	public async Task<bool> IsBehindBranchAsync(string worktreePath, CancellationToken ct = default)
+	{
+		string lastMovedTo = (await ExternalTool.RunAsync(
+			"git", ["log", "--walk-reflogs", "-1", "--format=%H", "HEAD"], worktreePath, ct)).Trim();
+		// A checkout that keeps no HEAD log cannot say, and is read as uncommitted work.
+		return lastMovedTo.Length > 0
+			&& lastMovedTo != (await ExternalTool.RunAsync("git", ["rev-parse", "HEAD"], worktreePath, ct)).Trim();
+	}
+
 	/// <summary>Whether a checkout has changes that are not committed - staged or unstaged.
 	/// Untracked files do not count: they are not part of the change under review, and a
 	/// checkout that has nothing but build output in it is not a review step.</summary>
