@@ -35,6 +35,7 @@
         <NativeMenu>
           <NativeMenuItem Header="Open Repository..." Click="OnOpenRepository" />
           <NativeMenuItem Header="Open from URL..." Click="OnOpenFromUrl" />
+          <NativeMenuItem Header="Open PR by Number..." Click="OnOpenPrByNumber" />
           <NativeMenuItem Header="Recent Repositories" CommandParameter="RecentMenu">
             <NativeMenu />
           </NativeMenuItem>
@@ -70,6 +71,10 @@
                               IsChecked="{Binding PassFromOpened, Mode=OneWay}"
                               ToolTip="{Binding PassFromOpenedTip}"
                               IsEnabled="{Binding HasPassFromOpened}" />
+              <NativeMenuItem Header="Git Commit..." Click="OnPassFromCommit" ToggleType="Radio"
+                              IsChecked="{Binding PassFromCommit, Mode=OneWay}"
+                              ToolTip="{Binding PassFromCommitTip}"
+                              IsEnabled="{Binding CanChoosePassCommit}" />
             </NativeMenu>
           </NativeMenuItem>
           <NativeMenuItemSeparator />
@@ -101,9 +106,11 @@
           <NativeMenuItem Header="Next Uncovered Added Line  ( u )" CommandParameter="NextUncoveredItem" Click="OnNextUncovered" />
           <NativeMenuItem Header="Go to...  ( Ctrl+G )" Click="OnGoTo" />
           <NativeMenuItemSeparator />
+          <NativeMenuItem Header="First Commit" Click="OnFirstCommit" IsEnabled="{Binding InCommitScope}" />
           <NativeMenuItem Header="Next Commit  ( Ctrl+] )" Click="OnNextCommit" IsEnabled="{Binding InCommitScope}" />
           <NativeMenuItem Header="Previous Commit  ( Ctrl+[ )" Click="OnPreviousCommit"
                           IsEnabled="{Binding InCommitScope}" />
+          <NativeMenuItem Header="Last Commit" Click="OnLastCommit" IsEnabled="{Binding InCommitScope}" />
           <NativeMenuItemSeparator />
           <!-- Disabled until semantics are loaded: these are the commands that need a
                compilation, and the window opens as soon as the diff is read. -->
@@ -161,6 +168,9 @@
           <NativeMenuItem Header="Side-by-Side Layout" CommandParameter="SideBySideItem" Click="OnSideBySide"
                           ToggleType="CheckBox"
                           ToolTip="Read every change as two panes instead of one interleaved document" />
+          <NativeMenuItem Header="Ignore Whitespace" CommandParameter="IgnoreWhitespaceItem"
+                          Click="OnIgnoreWhitespace" ToggleType="CheckBox"
+                          ToolTip="Hide changes consisting only of whitespace" />
           <NativeMenuItem Header="Blame Margin  ( b )" CommandParameter="BlameItem" Click="OnToggleBlame" ToggleType="CheckBox" />
           <!-- A tab of its own rather than a mode of the diff: the diff shows the source, and a
                document is reviewed for both. Enabled only where there is something to render,
@@ -277,6 +287,21 @@
                     ToolTip.Tip="Start assessing without waiting; loading continues in the background" />
           </StackPanel>
           </Panel>
+        </Border>
+      </Border>
+      <Border Background="#90000000" IsVisible="{Binding IsShuttingDown}">
+        <Border Background="{DynamicResource ThemeBackgroundBrush}" CornerRadius="6" Padding="18,14"
+                MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+                BorderBrush="#3794FF" BorderThickness="1">
+          <StackPanel Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock FontWeight="SemiBold" FontSize="14" Text="{Binding ShutdownTitle}" />
+              <controls:WaveSpinner SquareSize="7" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Text="{Binding ShutdownText}" TextWrapping="Wrap" Opacity="0.85" />
+            <TextBlock Text="Stopping servers and cleaning the review workspace. The app will close when this finishes."
+                       TextWrapping="Wrap" FontSize="12" Opacity="0.7" />
+          </StackPanel>
         </Border>
       </Border>
     </Panel>

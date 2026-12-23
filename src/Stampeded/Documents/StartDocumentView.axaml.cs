@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 using Stampeded.Core.GitHub;
 
@@ -16,11 +17,28 @@ public partial class StartDocumentView : UserControl
 	public StartDocumentView()
 	{
 		InitializeComponent();
+		PrListBox.LayoutUpdated += (_, _) => ReportVisiblePrRows();
 	}
 
 	StartDocumentViewModel? Vm => DataContext as StartDocumentViewModel;
+	string visiblePrRows = "";
 
-	void OnPrRefresh(object? sender, RoutedEventArgs e) => Vm?.PrList.LoadAsync().HandleExceptions();
+	void ReportVisiblePrRows()
+	{
+		if (Vm is not { } vm)
+			return;
+		var visible = PrListBox.GetRealizedContainers()
+			.Select(container => container.DataContext)
+			.OfType<PrSummary>()
+			.ToList();
+		string key = string.Join(',', visible.Select(pr => pr.Number));
+		if (key == visiblePrRows)
+			return;
+		visiblePrRows = key;
+		vm.PrList.PrioritizeStatsFor(visible);
+	}
+
+	void OnPrRefresh(object? sender, RoutedEventArgs e) => Vm?.ReloadPullRequests();
 
 	void OnRefsRefresh(object? sender, RoutedEventArgs e) => Vm?.ReloadRefs();
 
@@ -189,6 +207,12 @@ public partial class StartDocumentView : UserControl
 	void OnCreateBranchFromStash(object? sender, RoutedEventArgs e)
 		=> PromptBranchNameAsync().HandleExceptions();
 
+	void OnDropStash(object? sender, RoutedEventArgs e)
+	{
+		if (Vm is { } vm && BranchList.SelectedItem is BranchRow { IsStash: true } row)
+			vm.DropStash(row);
+	}
+
 	async Task PromptBranchNameAsync()
 	{
 		if (BranchList.SelectedItem is BranchRow { IsStash: true } row)
@@ -276,6 +300,12 @@ public partial class StartDocumentView : UserControl
 			PromptBranchNameForAsync(row).HandleExceptions();
 	}
 
+	void OnRowStashDrop(object? sender, RoutedEventArgs e)
+	{
+		if (Vm is { } vm && RowOf<BranchRow>(sender) is { IsStash: true } row)
+			vm.DropStash(row);
+	}
+
 	/// <summary>Keeps the draft-only context item in step with what is selected. The menu is
 	/// built once and shown many times, so the condition has to live somewhere it can change.</summary>
 	void OnPrSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -293,6 +323,7 @@ public partial class StartDocumentView : UserControl
 	protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
 	{
 		base.OnAttachedToVisualTree(e);
+		Vm?.Activate();
 		if (TopLevel.GetTopLevel(this) is Window window)
 		{
 			// The IsActive property rather than the Activated event: the event does not reach
@@ -307,6 +338,7 @@ public partial class StartDocumentView : UserControl
 
 	protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
 	{
+		Vm?.CancelBackgroundWork();
 		activation?.Dispose();
 		activation = null;
 		base.OnDetachedFromVisualTree(e);

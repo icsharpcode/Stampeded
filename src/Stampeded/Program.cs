@@ -6,23 +6,31 @@ namespace Stampeded;
 
 internal static class Program
 {
-	/// <summary>The repository under review: first non-option argument, else the CWD;
+	/// <summary>The repository under review: -C, an explicit path argument, or the CWD;
 	/// changed at runtime by "Open Repository".</summary>
 	public static string RepoPath { get; set; } = Environment.CurrentDirectory;
 
 	/// <summary>
 	/// Which host the repository's pull requests live on. A property of the repository, like
-	/// <see cref="RepoPath"/> beside it: decided from origin's URL here, before any window
-	/// exists, and again whenever another repository is opened.
+	/// <see cref="RepoPath"/> beside it: decided from origin's URL when the window opens, and
+	/// again whenever another repository is opened.
 	/// </summary>
 	public static IPullRequestHost Host { get; set; } = null!;
 
 	/// <summary>PR to open right after startup (--pr N), for scripted/diagnostic runs.</summary>
 	public static int? AutoOpenPr { get; private set; }
 
+	/// <summary>A git revision or range to open from the startup repository.</summary>
+	public static string? StartupRevision { get; private set; }
+
 	[STAThread]
 	public static void Main(string[] args)
 	{
+		Console.CancelKeyPress += (_, e) => {
+			e.Cancel = true;
+			App.Workspace?.Shutdown();
+			Environment.Exit(130);
+		};
 		// Process-wide so every child process inherits it - git, gh, dotnet restore/test
 		// AND the MSBuild build hosts MSBuildWorkspace spawns, which no per-invocation
 		// environment override reaches. Needed for legacy SHA-1 signatures with the
@@ -34,18 +42,25 @@ internal static class Program
 		int prIndex = Array.IndexOf(args, "--pr");
 		if (prIndex >= 0 && prIndex + 1 < args.Length && int.TryParse(args[prIndex + 1], out int pr))
 			AutoOpenPr = pr;
+		int repoIndex = Array.IndexOf(args, "-C");
+		if (repoIndex >= 0 && repoIndex + 1 < args.Length)
+			RepoPath = Path.GetFullPath(args[repoIndex + 1]);
 		// The value of --pr is not the repository, which is what taking the first argument that
 		// does not start with a dash made of "--pr 4013 /path/to/repo": the number became the
 		// path, and the window opened on a repository that does not exist.
 		int prValueIndex = prIndex >= 0 ? prIndex + 1 : -1;
+		int repoValueIndex = repoIndex >= 0 ? repoIndex + 1 : -1;
 		var repoArg = args
-			.Where((a, i) => !a.StartsWith('-') && i != prValueIndex)
+			.Where((a, i) => !a.StartsWith('-') && i != prValueIndex && i != repoValueIndex)
 			.FirstOrDefault();
 		if (repoArg is not null)
-			RepoPath = Path.GetFullPath(repoArg);
-		// Waited for rather than awaited: there is no dispatcher to deadlock against yet, and
-		// the first window is built from the answer.
-		Host = PullRequestHosts.ForAsync(RepoPath).GetAwaiter().GetResult();
+		{
+			string path = Path.GetFullPath(repoArg, RepoPath);
+			if (Directory.Exists(path))
+				RepoPath = path;
+			else
+				StartupRevision = repoArg;
+		}
 		BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
 	}
 

@@ -26,6 +26,9 @@ public enum PassBaselineKind
 
 	/// <summary>The head the review was last opened at, whether or not anything came of it.</summary>
 	Opened,
+
+	/// <summary>A commit named by the reader for this review.</summary>
+	Commit,
 }
 
 /// <summary>One of the points a pass can be measured from, as the entries offering them need
@@ -41,6 +44,7 @@ public sealed record PassBaseline(PassBaselineKind Kind, string Head, string? Ba
 	public string Label => Kind switch {
 		PassBaselineKind.MarkedViewed => "the last file you ticked off",
 		PassBaselineKind.SubmittedReview => "your last submitted review",
+		PassBaselineKind.Commit => "the chosen commit",
 		_ => "the last time you opened it",
 	};
 }
@@ -124,14 +128,6 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public (string Base, string Head)? ReviewRange
 		=> fullRange ?? (workspace.BaseSha is { } b && workspace.HeadSha is { } h ? (b, h) : null);
 
-	/// <summary>The range whose commits are being read. The since-last-pass scope diffs
-	/// against a synthetic tree, which has no history, so its commits are the ones written
-	/// since the previous pass - however the rewrite arranged them.</summary>
-	public (string Base, string Head)? CommitRange
-		=> InSinceLastPass && workspace.LastPassHead is { } previous && workspace.HeadSha is { } head
-			? (previous, head)
-			: workspace.BaseSha is { } b && workspace.HeadSha is { } h ? (b, h) : null;
-
 	/// <summary>
 	/// Why the change cannot be read one commit at a time, or null when it can. A control that
 	/// is simply dead says nothing about itself, so the reason is what the control carries -
@@ -177,22 +173,28 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	/// </summary>
 	public PassBaselineKind PreferredPassBaseline { get; private set; } = PassBaselineKind.MarkedViewed;
 
+	/// <summary>A reader-supplied baseline for "since last pass". It is kept only for the open
+	/// review: a commit-ish typed for one branch is likely meaningless on the next one.</summary>
+	PassBaseline? customPassBaseline;
+
 	/// <summary>
 	/// The pass to read against: the one the reader asked for, or the next one recorded. A
 	/// review that has been opened and never read has only the head it was opened at, and
 	/// saying so beats offering nothing.
 	/// </summary>
 	public PassBaseline? PassBaseline
-		=> workspace.PassBaselines.FirstOrDefault(b => b.Kind == PreferredPassBaseline)
+		=> PreferredPassBaseline == PassBaselineKind.Commit && customPassBaseline is { } custom
+			? custom
+			: workspace.PassBaselines.FirstOrDefault(b => b.Kind == PreferredPassBaseline)
 			?? workspace.PassBaselines.FirstOrDefault();
 
-	/// <summary>The three points, in the order they are offered.</summary>
+	/// <summary>The points, in the order they are offered.</summary>
 	public IReadOnlyList<PassBaselineOption> PassBaselineOptions
 	{
 		get
 		{
 			var inUse = PassBaseline?.Kind;
-			return [.. new[] {
+			var options = new[] {
 				(Kind: PassBaselineKind.MarkedViewed, Header: "The last file you ticked off",
 					Missing: "No file has been ticked off at an earlier head of this review yet."),
 				(Kind: PassBaselineKind.SubmittedReview, Header: "Your last submitted review",
@@ -204,7 +206,14 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 				return new PassBaselineOption(entry.Kind, entry.Header,
 					found is null ? entry.Missing : $"Read what changed since {found.Label} ({found.Head[..9]})",
 					found is not null, inUse == entry.Kind);
-			})];
+			});
+			var custom = customPassBaseline;
+			return [.. options, new PassBaselineOption(PassBaselineKind.Commit, "Git commit...",
+				custom is null
+					? "Name a commit-ish to read what changed since it."
+					: $"Read what changed since commit {custom.Head[..9]}",
+				workspace.HeadSha is not null && workspace.DirtyWorktreePath is null,
+				PreferredPassBaseline == PassBaselineKind.Commit && custom is not null)];
 		}
 	}
 
@@ -235,18 +244,23 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public async Task GoToCommitAsync(string sha)
 	{
 		if (Commit is null)
-			await EnterCommitAsync();
-		int index = -1;
+		{
+			await EnterCommitAsync(sha);
+			return;
+		}
+		int index = SeriesIndexOf(sha);
+		if (index >= 0 && index != CommitIndex)
+			await ApplyCommitAsync(index);
+	}
+
+	int SeriesIndexOf(string sha)
+	{
 		for (int i = 0; i < Series.Count; i++)
 		{
 			if (Series[i].Sha == sha)
-			{
-				index = i;
-				break;
-			}
+				return i;
 		}
-		if (index >= 0 && index != CommitIndex)
-			await ApplyCommitAsync(index);
+		return -1;
 	}
 
 	/// <summary>Reads the next pass from a different point. Entering the scope again is what
@@ -255,6 +269,28 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	{
 		PreferredPassBaseline = kind;
 		Changed?.Invoke();
+	}
+
+	/// <summary>Sets the commit the since-last-pass scope should start from. The revision is
+	/// resolved before it is kept, so later scoping reads the same commit even if a branch name
+	/// moves.</summary>
+	public async Task<bool> UsePassBaselineCommitAsync(string reference, CancellationToken ct = default)
+	{
+		if (string.IsNullOrWhiteSpace(reference))
+			return false;
+		try
+		{
+			string commit = await workspace.Git.RevParseAsync($"{reference.Trim()}^{{commit}}", ct);
+			customPassBaseline = new PassBaseline(PassBaselineKind.Commit, commit, null);
+			PreferredPassBaseline = PassBaselineKind.Commit;
+			Changed?.Invoke();
+			return true;
+		}
+		catch (Exception ex) when (ex is ToolFailedException or RefusedException)
+		{
+			workspace.PostStatus($"'{reference}' is not a commit Git can read here.");
+			return false;
+		}
 	}
 
 	/// <summary>Why the work since the reader's last pass cannot be read on its own, or null
@@ -305,6 +341,7 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		SinceLastPassBase = null;
 		ScopeLine = "";
 		sinceLastPassTree = null;
+		customPassBaseline = null;
 		fullRange = null;
 	}
 
@@ -352,47 +389,6 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		}
 		return cachedCommits;
 	}
-
-	/// <summary>
-	/// The commits of a range. The review's own are the cache; a range inside it - the single
-	/// commit being read in per-commit mode - is a slice of that same list, which is why the
-	/// log carries each commit's parents. Anything else, such as the work since the last pass,
-	/// starts at a tree no commit names and has to be asked for.
-	/// </summary>
-	public async Task<IReadOnlyList<CommitInfo>> GetCommitsAsync(
-		(string Base, string Head) range, CancellationToken ct = default)
-	{
-		if (ReviewRange == range)
-			return await GetRangeCommitsAsync(ct);
-		var all = await GetRangeCommitsAsync(ct);
-		int head = IndexOf(all, range.Head);
-		if (head >= 0)
-		{
-			for (int i = head; i < all.Count; i++)
-			{
-				if (all[i].FirstParent is { } parent && SameCommit(parent, range.Base))
-					return [.. all.Skip(head).Take(i - head + 1)];
-			}
-		}
-		return await workspace.Git.LogAsync($"{range.Base}..{range.Head}", null, follow: false, limit: 200, ct);
-	}
-
-	static int IndexOf(IReadOnlyList<CommitInfo> commits, string sha)
-	{
-		for (int i = 0; i < commits.Count; i++)
-		{
-			if (SameCommit(commits[i].Sha, sha))
-				return i;
-		}
-		return -1;
-	}
-
-	/// <summary>Whether two revisions name the same commit, either of them abbreviated: what a
-	/// scope carries is whatever resolved it, and the log always answers in full.</summary>
-	static bool SameCommit(string a, string b)
-		=> a.Length >= b.Length
-			? a.StartsWith(b, StringComparison.Ordinal)
-			: b.StartsWith(a, StringComparison.Ordinal);
 
 	/// <summary>Lines added and removed per commit of the range, from one pass over it.</summary>
 	public async Task<IReadOnlyDictionary<string, (int Added, int Removed)>> GetRangeCommitStatsAsync(
@@ -447,8 +443,10 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		await EnterCommitAsync();
 	}
 
-	/// <summary>Reads the review one commit at a time, starting at the oldest.</summary>
-	public async Task EnterCommitAsync(int index = 0)
+	/// <summary>Reads the review one commit at a time, starting at the named commit or else at
+	/// the oldest. Entered at the commit that is wanted rather than moved to it afterwards:
+	/// every commit applied counts as read, and is a stop for Back.</summary>
+	public async Task EnterCommitAsync(string? sha = null)
 	{
 		// The two scopes are alternatives, not layers: the since-last-pass scope diffs
 		// against a tree, which has no history for a commit list to come from.
@@ -473,15 +471,30 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			workspace.PostStatus(refusal);
 			return;
 		}
+		int index = sha is null ? 0 : SeriesIndexOf(sha);
+		if (sha is not null && index < 0)
+		{
+			workspace.PostStatus($"Commit {sha[..Math.Min(9, sha.Length)]} is not part of this review's series.");
+			return;
+		}
 		UserData.Write(PreferredScopeFile, CommitMode);
 		fullRange ??= range;
-		await ApplyCommitAsync(Math.Clamp(index, 0, Series.Count - 1));
+		await ApplyCommitAsync(index);
 	}
 
 	public Task StepCommitAsync(int direction)
 		=> Commit is null
 			? Task.CompletedTask
-			: ApplyCommitAsync(Math.Clamp(CommitIndex + direction, 0, Series.Count - 1));
+			: ApplyCommitAtAsync(Math.Clamp(CommitIndex + direction, 0, Series.Count - 1));
+
+	public Task FirstCommitAsync()
+		=> Commit is null ? Task.CompletedTask : ApplyCommitAtAsync(0);
+
+	public Task LastCommitAsync()
+		=> Commit is null ? Task.CompletedTask : ApplyCommitAtAsync(Series.Count - 1);
+
+	Task ApplyCommitAtAsync(int index)
+		=> index == CommitIndex ? Task.CompletedTask : ApplyCommitAsync(index);
 
 	async Task ApplyCommitAsync(int index)
 	{
@@ -528,10 +541,15 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	/// <summary>The replay is a pure function of (base, last pass head), so it is computed
 	/// once and kept for as long as that head is the one being read against.</summary>
 	(string Head, string Tree)? sinceLastPassTree;
+	IReadOnlyList<string> sinceLastPassConflicts = [];
 
 	/// <summary>Forgets the replayed tree: what it is worth depends on the head the last pass
 	/// ended at, which is what re-reading the review's state has just re-established.</summary>
-	public void ForgetSinceLastPassTree() => sinceLastPassTree = null;
+	public void ForgetSinceLastPassTree()
+	{
+		sinceLastPassTree = null;
+		sinceLastPassConflicts = [];
+	}
 
 	/// <summary>
 	/// Narrows the review to what changed since the reader's last pass: the same scoping the
@@ -558,26 +576,37 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		if (PassBaseline is not { } baseline || ReviewRange is not { } range)
 			return;
 		string previous = baseline.Head;
-		using var busy = workspace.Busy.Begin("Diffing against your last pass");
+		string baselineName = baseline.Kind == PassBaselineKind.Commit ? "the chosen commit" : "your last pass";
+		using var busy = workspace.Busy.Begin($"Diffing against {baselineName}");
+		IReadOnlyList<string> replayConflicts = sinceLastPassTree?.Head == previous
+			? sinceLastPassConflicts
+			: [];
 		if (sinceLastPassTree?.Head != previous)
 		{
 			sinceLastPassTree = null;
+			sinceLastPassConflicts = [];
 			try
 			{
-				if (await workspace.Git.ReplayTreeAsync(range.Base, previous, baseline.Base) is { } replayed)
+				var replay = await workspace.Git.ReplayTreeAsync(range.Base, previous, baseline.Base);
+				replayConflicts = replay.ConflictedPaths;
+				if (replay.Tree is { } replayed)
+				{
 					sinceLastPassTree = (previous, replayed);
+					sinceLastPassConflicts = replay.ConflictedPaths;
+				}
 			}
 			catch (ToolFailedException ex)
 			{
-				workspace.PostStatus($"Diff since last pass failed: {ExternalTool.Explain(ex)}");
+				workspace.PostStatus($"Rebase-diff failed: {ExternalTool.Explain(ex)} "
+					+ "See the Log pane for command output and conflict details.");
 				return;
 			}
 		}
 		if (sinceLastPassTree is null)
 		{
-			workspace.PostStatus($"The work you read at {previous[..9]} does not replay onto {range.Base[..9]} "
-				+ "without conflicts, so there is no clean diff of the author's edits alone. Showing the raw "
-				+ "interdiff instead - it includes the commits the rebase brought in.");
+			workspace.PostStatus($"The work at {previous[..9]} does not replay onto {range.Base[..9]} "
+				+ "with the available conflict resolution. Showing the raw interdiff instead; it may include "
+				+ "changes brought in by the rebase. See the Log pane for details.");
 			await workspace.OpenInterdiffAsync();
 			return;
 		}
@@ -585,7 +614,7 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		var files = await workspace.Git.DiffAsync(replayedTree, range.Head);
 		if (files.Count == 0)
 		{
-			workspace.PostStatus($"Nothing has changed since your last pass at {previous[..9]}"
+			workspace.PostStatus($"Nothing has changed since {baseline.Label} at {previous[..9]}"
 				+ (await workspace.Git.IsAncestorAsync(previous, range.Head) ? "." : " - the branch was only rebased."));
 			return;
 		}
@@ -598,8 +627,12 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		fullRange ??= range;
 		SinceLastPassBase = replayedTree;
 		workspace.SetScopeContent(replayedTree, range.Head, files);
-		ScopeLine = $"Since your pass at {previous[..9]} ({baseline.Label}){(rewritten ? ", head rewritten" : "")}: "
-			+ $"{files.Count} file(s). Whole change: {neverViewed} of {wholeChange} file(s) never viewed.";
+		string conflictHint = replayConflicts.Count > 0
+			? $" Rebase conflicts in {replayConflicts.Count} path(s) were resolved using the current base."
+			: "";
+		ScopeLine = $"Since {baseline.Label} at {previous[..9]}{(rewritten ? ", head rewritten" : "")}: "
+			+ $"{files.Count} file(s). Whole change: {neverViewed} of {wholeChange} file(s) never viewed."
+			+ conflictHint;
 		await workspace.ApplyScopeSemanticsAsync();
 		workspace.PostStatus(ScopeLine);
 		Changed?.Invoke();

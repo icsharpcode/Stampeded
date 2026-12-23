@@ -32,7 +32,7 @@ public sealed record ReferenceItem(string RelPath, int Line, string Preview, boo
 public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 {
 	public string RepoPath { get; } = repoPath;
-	public GitService Git { get; } = new(repoPath);
+	public GitService Git { get; } = new(repoPath) { IgnoreWhitespace = IgnoreWhitespacePreference.Enabled };
 
 	/// <summary>Whichever host this repository's pull requests live on, decided once from
 	/// its remote's URL. Nothing above here knows which one answered.</summary>
@@ -117,7 +117,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		{
 			// Who has approved is worth knowing, and not knowing it is worth saying: an empty
 			// list would read as nobody having reviewed.
-			CliLog.Write("host", $"reviews unavailable: {ex.Message}");
+			CliLog.WriteException("host", "reviews unavailable", ex);
 			Reviewers = null;
 		}
 		ReviewersChanged?.Invoke();
@@ -346,6 +346,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	public event Action<string, IReadOnlyList<ReferenceItem>>? ReferencesAvailable;
 
 	CancellationTokenSource? sessionCts;
+	bool shutdown;
 
 	/// <summary>Which lines the change in scope touches, rebuilt whenever <see cref="Files"/> is.</summary>
 	ChangedLines changed = ChangedLines.Empty;
@@ -371,6 +372,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		sessionCts?.Cancel();
 		var cts = sessionCts = new CancellationTokenSource();
 		var ct = cts.Token;
+		using var logTask = CliLog.BeginTask($"open local range {baseRef}..{headRef}");
 
 		using var busy = Busy.Begin($"Opening {baseRef}..{headRef}");
 		CliLog.Write("action", $"open local range {baseRef}..{headRef}"
@@ -392,19 +394,25 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			{
 				// The branch is here either way, and reading it is the point. Losing the
 				// discussion is worth a line; failing the whole open over it is not.
-				CliLog.Write("host", $"PR #{number} not attached to this branch review: {ex.Message}");
+				CliLog.WriteException("host", $"PR #{number} not attached to this branch review", ex);
 				detail = null;
 				prHead = null;
 			}
 		}
+		CliLog.Write("action", $"local range: resolving head {headRef}");
 		string headSha = await ResolveAsync(headRef, ct);
-		string baseSha = await Git.GetMergeBaseAsync(await ResolveAsync(baseRef, ct), headSha, ct);
+		CliLog.Write("action", $"local range: resolving base {baseRef}");
+		string resolvedBase = await ResolveAsync(baseRef, ct);
+		CliLog.Write("action", $"local range: merge-base {resolvedBase[..9]} {headSha[..9]}");
+		string baseSha = await Git.GetMergeBaseAsync(resolvedBase, headSha, ct);
 		// Nothing of the review on screen is touched until the change has been read, so an open
 		// that fails up to here leaves that review exactly as it was.
+		CliLog.Write("action", $"local range: checking whether {headRef} has uncommitted work");
 		string? dirty = await FindDirtyCheckoutAsync(headRef, ct);
+		CliLog.Write("action", $"local range: diff {baseSha[..9]}..{headSha[..9]}");
 		var committed = await Git.DiffAsync(baseSha, headSha, ct);
 		var files = dirty is not null
-			? await Git.DiffWorkingTreeAsync(dirty, baseSha, ct)
+			? await DiffDirtyWorktreeAsync(dirty, baseSha, ct)
 			: committed;
 		ct.ThrowIfCancellationRequested();
 
@@ -457,6 +465,12 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 	}
 
+	async Task<IReadOnlyList<FileDiff>> DiffDirtyWorktreeAsync(string dirty, string baseSha, CancellationToken ct)
+	{
+		CliLog.Write("action", $"local range: diff dirty checkout {dirty} against {baseSha[..9]}");
+		return await Git.DiffWorkingTreeAsync(dirty, baseSha, ct);
+	}
+
 	async Task<string> ResolveAsync(string reference, CancellationToken ct)
 		=> (await Git.RevParseAsync(reference, ct)).Trim();
 
@@ -476,9 +490,24 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		try
 		{
 			detail = await Host.GetPrAsync(number, ct);
-			headSha = await Git.FetchPrHeadAsync(await Host.PrHeadRefspecAsync(number, ct), number, ct);
-			await Git.FetchBranchAsync(detail.BaseRefName, ct);
-			baseSha = await Git.GetMergeBaseAsync(await Git.RemoteBranchAsync(detail.BaseRefName, ct), headSha, ct);
+			if (detail.MergeCommit?.Oid is { Length: > 0 } mergeCommit)
+			{
+				// The current target branch already contains a merged PR. The merge commit's first
+				// parent is the target as it stood before the PR landed, so it is the stable base.
+				headSha = await Git.FetchPrHeadAsync($"+{mergeCommit}:refs/stampeded/pr/{number}", number, ct);
+				baseSha = await Git.RevParseAsync($"{headSha}^1", ct);
+			}
+			else
+			{
+				headSha = await Git.FetchPrHeadAsync(await Host.PrHeadRefspecAsync(number, ct), number, ct);
+				if (detail.ComparisonBaseSha is { Length: > 0 } comparisonBase)
+					baseSha = await Git.FetchCommitAsync(comparisonBase, $"refs/stampeded/base/{number}", ct);
+				else
+				{
+					await Git.FetchBranchAsync(detail.BaseRefName, ct);
+					baseSha = await Git.GetMergeBaseAsync(await Git.RemoteBranchAsync(detail.BaseRefName, ct), headSha, ct);
+				}
+			}
 		}
 		catch (ToolFailedException ex)
 		{
@@ -487,7 +516,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			// from that pass - so the review can be opened exactly as it was then, said so.
 			if (await OpenableSnapshotAsync(number, ct) is not { } cached)
 				throw;
-			CliLog.Write("action", $"PR #{number} opened offline, from the snapshot of {cached.TakenAt:g}: {ex.Message}");
+			CliLog.WriteException("action", $"PR #{number} opened offline, from the snapshot of {cached.TakenAt:g}", ex);
 			detail = cached.Detail;
 			headSha = cached.HeadSha;
 			baseSha = cached.BaseSha;
@@ -605,10 +634,31 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			await LoadCSharpOverLspAsync(baseSha, ct);
 		else
 			await LoadCSharpInProcessAsync(baseSha, ct);
-		await LoadOtherLanguagesAsync(ct);
+		LoadOtherLanguagesAsync(ct).HandleExceptions();
+		if (!Scopes.InScope)
+			await ApplyDirtySemanticsAsync(ct);
 		using (Busy.Begin("Computing change map"))
 			await ComputeChangeMapAsync();
 		await PruneCachedWorktreesAsync(ct);
+	}
+
+	async Task ApplyDirtySemanticsAsync(CancellationToken ct)
+	{
+		if (DirtyWorktreePath is not { } dirty)
+			return;
+
+		var headText = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (var file in Files.Where(f => !f.IsBinary && f.Kind != FileChangeKind.Deleted))
+		{
+			string absolute = Path.Combine(dirty, file.NewPath);
+			if (File.Exists(absolute))
+				headText[file.NewPath] = await File.ReadAllTextAsync(absolute, ct);
+		}
+
+		Semantics?.SetTextOverlay(headText);
+		foreach (var language in languages)
+			language.Head.SetTextOverlay(headText);
+		SemanticsChanged?.Invoke();
 	}
 
 	/// <summary>How many worktrees of a repository outlive the review that made them. Enough
@@ -632,7 +682,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ToolFailedException)
 		{
 			// Housekeeping: a worktree that will not go away costs disk, not a review.
-			CliLog.Write("action", $"worktree cache not pruned: {ex.Message}");
+			CliLog.WriteException("action", "worktree cache not pruned", ex);
 		}
 	}
 
@@ -752,7 +802,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			}
 			SetGeneratedStatus("building base...", done: false);
 			await GeneratedSources.BuildAsync(baseTree, solution, ct);
-			var generated = await GeneratedSources.DiffAsync(baseTree, head, ct);
+			var generated = await GeneratedSources.DiffAsync(baseTree, head, ct, IgnoreWhitespacePreference.Enabled);
 			SetGeneratedFiles(generated);
 			SetGeneratedStatus(generated.Count == 0 ? "unchanged" : $"{generated.Count} file(s)", done: true);
 		}
@@ -764,7 +814,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		{
 			// A review of a change that does not build is still a review; this is the one
 			// part of the preparation whose failure is expected often enough to be normal.
-			CliLog.Write("dotnet", $"generated sources unavailable: {ex.Message}");
+			CliLog.WriteException("dotnet", "generated sources unavailable", ex);
 			SetGeneratedStatus("build failed", done: true);
 		}
 	}
@@ -783,12 +833,12 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// </summary>
 	/// <param name="record">Whether this open is a step of the reader's own, to be found
 	/// again with Back. A rebuild reopening the tabs it just closed is not one.</param>
-	public async Task<Documents.IDiffDocument?> OpenFileAsync(FileDiff file, bool record = false)
+	public async Task<Documents.IDiffDocument?> OpenFileAsync(FileDiff file, bool record = false, bool rebuild = false)
 	{
 		if (record)
 			RecordCurrentPosition();
 		if (file.Generated is { } generated)
-			return ShowDiffDocument(file, ReadOrEmpty(generated.BaseFile), ReadOrEmpty(generated.HeadFile));
+			return ShowDiffDocument(file, ReadOrEmpty(generated.BaseFile), ReadOrEmpty(generated.HeadFile), rebuild);
 		if (BaseSha is null || HeadSha is null)
 			return null;
 		// A binary file, or one that changed without its lines changing, has nothing to draw.
@@ -811,14 +861,14 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				StatusMessage?.Invoke($"{file.Path}: {where}, the revision this change is read against, "
 					+ "does not have this file - showing the head side alone rather than a diff against "
 					+ "nothing. The Log pane names the revision to check.");
-				return await ShowHeadSideAlone(file);
+				return await ShowHeadSideAlone(file, rebuild);
 			}
 			oldText = text;
 		}
 		string newText = file.Kind == FileChangeKind.Deleted || file.IsBinary
 			? ""
 			: await ReadHeadFileAsync(file.NewPath);
-		var document = ShowDiffDocument(file, oldText, newText);
+		var document = ShowDiffDocument(file, oldText, newText, rebuild);
 		if (record && document is not null)
 			RecordArrival("diff:" + file.Path);
 		return document;
@@ -908,10 +958,13 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// there is nothing to compare it with, and saying so beats drawing a diff that is not
 	/// one. It takes the file's own tab, so reopening the file replaces it once the base is
 	/// readable again.</summary>
-	async Task<Documents.IDiffDocument?> ShowHeadSideAlone(FileDiff file)
+	async Task<Documents.IDiffDocument?> ShowHeadSideAlone(FileDiff file, bool rebuild = false)
 	{
 		string text = await ReadHeadFileAsync(file.NewPath);
-		return ShowDocument("diff:" + file.Path, () => {
+		string id = "diff:" + file.Path;
+		if (rebuild)
+			CloseDocument(id);
+		return ShowDocument(id, () => {
 			var source = Stampeded.Documents.DiffDocumentViewModel.ForSource(file.Path, text);
 			source.Title += " (head only)";
 			return source;
@@ -924,7 +977,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// thing to reopen after a rebuild. A document left over from the other layout is closed
 	/// as this one takes its place.
 	/// </summary>
-	Documents.IDiffDocument? ShowDiffDocument(FileDiff file, string oldText, string newText)
+	Documents.IDiffDocument? ShowDiffDocument(FileDiff file, string oldText, string newText, bool rebuild = false)
 	{
 		if (Documents is null || Factory is null)
 			return null;
@@ -932,6 +985,11 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		string title = Path.GetFileName(file.Path);
 		bool sideBySide = DiffLayoutPreference.SideBySide;
 		var existing = Documents.VisibleDockables?.FirstOrDefault(d => d.Id == id);
+		if (existing is not null && rebuild)
+		{
+			Factory.CloseDockable(existing);
+			existing = null;
+		}
 		if (existing is Documents.IDiffDocument open && open is SideBySideDocumentViewModel == sideBySide)
 		{
 			Factory.SetActiveDockable((Dock.Model.Core.IDockable)open);
@@ -1005,6 +1063,13 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		Factory.SetActiveDockable(existing);
 		Factory.SetFocusedDockable(Documents, existing);
 		return existing;
+	}
+
+	void CloseDocument(string id)
+	{
+		if (Factory is null || Documents?.VisibleDockables?.FirstOrDefault(d => d.Id == id) is not { } existing)
+			return;
+		Factory.CloseDockable(existing);
 	}
 
 	/// <summary>The file being read, in whichever layout it is being read in. Asked of the
@@ -1255,6 +1320,18 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		await ApplyDiffLayoutAsync();
 	}
 
+	/// <summary>Changes how Git matches lines in review diffs and reloads the current review
+	/// so file lists, hunks, and open documents all use the same comparison.</summary>
+	public async Task SetIgnoreWhitespaceAsync(bool ignoreWhitespace)
+	{
+		if (IgnoreWhitespacePreference.Enabled == ignoreWhitespace)
+			return;
+		IgnoreWhitespacePreference.Set(ignoreWhitespace);
+		Git.IgnoreWhitespace = ignoreWhitespace;
+		if (HeadSha is not null)
+			await ReloadReviewAsync();
+	}
+
 	/// <summary>Removes cached worktrees except the current review's base and head.</summary>
 	public async Task PruneWorktreeCacheAsync()
 	{
@@ -1355,8 +1432,12 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		{
 			foreach (var checkout in await Git.ListWorktreesAsync(ct))
 			{
-				if (checkout.Branch == headRef && await Git.IsDirtyAsync(checkout.Path, ct))
+				if (checkout.Branch != headRef || !await Git.IsDirtyAsync(checkout.Path, ct))
+					continue;
+				if (!await Git.IsBehindBranchAsync(checkout.Path, ct))
 					return checkout.Path;
+				CliLog.Write("action", $"local range: {checkout.Path} is behind {headRef}; "
+					+ "its files are older commits, not uncommitted work, and are not read");
 			}
 		}
 		catch (ToolFailedException)
@@ -1460,13 +1541,52 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		ComputeChangeMapAsync().HandleExceptions();
 	}
 
-	/// <summary>Stops background work and releases the Roslyn workspaces; called when the
-	/// app switches to another repository and this instance is abandoned.</summary>
+	/// <summary>Stops background work and releases the semantic providers. Process shutdown uses
+	/// the quick path: cached worktrees are a disk-cache concern, and deleting them synchronously
+	/// can hold the UI open while the app is trying to exit.</summary>
 	public void Shutdown()
+		=> ShutdownCoreAsync(cleanupWorktrees: false, cleanupTimeout: null).GetAwaiter().GetResult();
+
+	/// <summary>Stops this workspace before another repository replaces it. Worktrees remain
+	/// cached across a repository switch and are removed only on full application exit.</summary>
+	public Task ShutdownAsync(bool cleanupWorktrees, TimeSpan? cleanupTimeout = null)
+		=> ShutdownCoreAsync(cleanupWorktrees, cleanupTimeout);
+
+	async Task ShutdownCoreAsync(bool cleanupWorktrees, TimeSpan? cleanupTimeout)
 	{
+		if (shutdown)
+			return;
+		shutdown = true;
+		CliLog.Write("app", cleanupWorktrees
+			? "stopping workspace and cleaning review worktrees"
+			: "stopping workspace");
+		string? headSha = HeadSha;
+		string? baseSha = BaseWorktreePath is null ? null : BaseSha;
 		sessionCts?.Cancel();
+		CliLog.Write("app", "cancelled workspace background work");
+		sessionCts?.Dispose();
+		sessionCts = null;
 		Blobs.Dispose();
 		DisposeSemantics();
+		CliLog.Write("app", "stopped semantic providers");
+		if (cleanupWorktrees)
+		{
+			using var busy = Busy.Begin("Cleaning review worktrees");
+			var cleanup = Task.Run(() => CleanupReviewWorktreesAsync(headSha, baseSha, CancellationToken.None));
+			if (cleanupTimeout is null)
+			{
+				await cleanup;
+			}
+			else if (await Task.WhenAny(cleanup, Task.Delay(cleanupTimeout.Value)) == cleanup)
+			{
+				await cleanup;
+			}
+			else
+			{
+				CliLog.Write("worktree", $"review worktree cleanup still running after {cleanupTimeout.Value.TotalSeconds:0}s; closing anyway");
+			}
+		}
+		CliLog.Write("app", "workspace stopped");
 	}
 
 	/// <summary>Head-side text of a file, or null when the head does not have it.</summary>
@@ -1568,7 +1688,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
-			CliLog.Write("vscode", $"could not link .vscode: {ex.Message}");
+			CliLog.WriteException("vscode", "could not link .vscode", ex);
 		}
 	}
 
@@ -1655,6 +1775,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		// own constructor and needs no second pass.
 		bool stale = StartPage is not null;
 		StartPage ??= new Documents.StartDocumentViewModel(this);
+		StartPage.Activate();
 		ShowDocument("start", () => StartPage);
 		if (stale)
 			StartPage.Refresh();
@@ -1673,6 +1794,10 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		if (drafts.Count > 0 && MainWindowOrNull() is { } owner)
 		{
 			int outdated = drafts.Count(d => d.CurrentLine is null);
+			// Let the close button finish processing and the modal window paint before any
+			// review cleanup can do synchronous filesystem work.
+			await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+				static () => { }, Avalonia.Threading.DispatcherPriority.Render);
 			bool close = await new ConfirmWindow("Close review",
 				$"{drafts.Count} draft comment(s) have not been submitted"
 					+ (outdated > 0 ? $" ({outdated} outdated)" : "") + ".\n\n"
@@ -1684,7 +1809,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				return;
 			}
 		}
-		CloseReview();
+		await CloseReviewCoreAsync();
 	}
 
 	/// <summary>
@@ -1712,7 +1837,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			return;
 		// A head that moved is reported by the carry-over, which knows what it kept; standing
 		// still is the outcome nothing else would mention.
-		await ReopenDocumentsAsync(open);
+		await ReopenDocumentsAsync(open, rebuild: true);
 		if (HeadSha == before)
 			PostStatus($"Reloaded: the head is still {before?[..9]}.");
 	}
@@ -1721,8 +1846,14 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		=> (Avalonia.Application.Current?.ApplicationLifetime
 			as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
-	public void CloseReview()
+	public void CloseReview() => CloseReviewCoreAsync().HandleExceptions();
+
+	async Task CloseReviewCoreAsync()
 	{
+		using var busy = Busy.Begin("Closing review");
+		// Let the busy indicator paint before cancellation and document teardown run.
+		await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+			static () => { }, Avalonia.Threading.DispatcherPriority.Render);
 		sessionCts?.Cancel();
 		DisposeSemantics();
 		CurrentPr = null;
@@ -1775,6 +1906,26 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		CloseReview();
 	}
 
+	async Task CleanupReviewWorktreesAsync(string? headSha, string? baseSha, CancellationToken ct)
+	{
+		var shas = new[] { headSha, baseSha }
+			.OfType<string>()
+			.Distinct(StringComparer.Ordinal)
+			.ToList();
+		if (shas.Count == 0)
+			return;
+		try
+		{
+			int removed = await Task.Run(() => Worktrees.RemoveAsync(shas, ct), ct);
+			if (removed > 0)
+				CliLog.Write("worktree", $"removed {removed} review worktree(s)");
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ToolFailedException)
+		{
+			CliLog.WriteException("worktree", "review worktree cleanup failed", ex);
+		}
+	}
+
 	/// <summary>What was open before a scope switch or a reload rebuilt the review, so it can
 	/// be put back.</summary>
 	readonly record struct OpenDocuments(IReadOnlyList<string> Ids, string? Active);
@@ -1795,7 +1946,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// interdiff - are not reopened either: they are snapshots of something other than the
 	/// review, and nothing in the rebuilt review says what they held.
 	/// </summary>
-	async Task ReopenDocumentsAsync(OpenDocuments open)
+	async Task ReopenDocumentsAsync(OpenDocuments open, bool rebuild = false)
 	{
 		foreach (string id in open.Ids)
 		{
@@ -1810,7 +1961,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				continue;
 			if (Files.FirstOrDefault(f => f.Path == id[(id.IndexOf(':') + 1)..]) is not { } file)
 				continue;
-			await OpenFileAsync(file);
+			await OpenFileAsync(file, rebuild: rebuild);
 		}
 		// Every reopen activates what it opened, so without this the front tab is whichever
 		// came last - an arbitrary file. The reader goes back to the tab they were in, or to
@@ -1842,6 +1993,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 
 	void CloseStartPage()
 	{
+		StartPage?.CancelBackgroundWork();
 		if (Documents?.VisibleDockables?.FirstOrDefault(d => d.Id == "start") is { } start && Factory is not null)
 			Factory.CloseDockable(start);
 	}
@@ -2143,8 +2295,12 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		baseSemantics.StateChanged += () => SemanticsChanged?.Invoke();
 		using (Busy.Begin("Reading the base side"))
 		{
-			var (replaced, removed, added) = await BaseSideTextsAsync(baseSha, ct);
-			baseSemantics.LoadFrom(semantics, replaced, removed, added);
+			var (replaced, removed, added) = await Task.Run(
+				() => BaseSideTextsAsync(baseSha, ct), ct);
+			// Deriving a Roslyn solution walks the changed documents and projects. Keep that
+			// synchronous work off the UI thread; on a large PR it can otherwise stall input
+			// while the status bar continues to say "Reading the base side".
+			await Task.Run(() => baseSemantics.LoadFrom(semantics, replaced, removed, added), ct);
 		}
 	}
 
@@ -2171,7 +2327,8 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			var head = new LspSemanticProvider(connection, WorktreePath!, spec.Name);
 			head.StateChanged += () => SemanticsChanged?.Invoke();
 			Semantics = head;
-			var (replaced, removed, added) = await BaseSideTextsAsync(baseSha, ct);
+			var (replaced, removed, added) = await Task.Run(
+				() => BaseSideTextsAsync(baseSha, ct), ct);
 			// No deadline: the server answers this once its own solution has loaded, and that
 			// takes as long as a solution takes. Giving up on it would abandon a base side that
 			// was going to arrive.
@@ -2190,24 +2347,44 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 
 	/// <summary>
 	/// A server per other language the review actually touches. Only started for languages
-	/// with changed files: a repository with one .py in it should not pay for a Python
-	/// server on every review, and a server that is never asked anything is a process
-	/// nobody can account for.
+	/// with changed files: a repository with one .py or .cpp in it should not pay for that
+	/// server on every review, and a server that is never asked anything is a process nobody
+	/// can account for.
 	/// </summary>
 	async Task LoadOtherLanguagesAsync(CancellationToken ct)
 	{
-		var extensions = Files.Select(f => Path.GetExtension(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-		if (!LanguageServers.ExtensionsByLanguage.TryGetValue("python", out var python)
-			|| !extensions.Overlaps(python))
+		try
 		{
-			// Said out loud, because the alternative is a reader wondering why a tool that
-			// claims to read Python is not reading theirs.
-			CliLog.Write("semantics", "no Python in this review ("
-				+ $"{Files.Count} changed file(s): {string.Join(", ", extensions.Order())}), so no Python server");
-			return;
+			var extensions = Files.Select(f => Path.GetExtension(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+			bool startedAny = false;
+			foreach (var (language, languageExtensions) in LanguageServers.ExtensionsByLanguage)
+			{
+				if (!extensions.Overlaps(languageExtensions))
+					continue;
+				startedAny = true;
+				if (language == "python")
+					await LoadPythonAsync(languageExtensions, ct);
+				else if (language == "cpp")
+					await LoadConfiguredLanguageAsync("C++", LanguageServers.Cpp(RepoPath), languageExtensions, ct);
+			}
+			if (!startedAny)
+			{
+				// Said out loud, because the alternative is a reader wondering why a tool that
+				// claims to read more than C# is not reading theirs.
+				CliLog.Write("semantics", "no extra-language server for this review ("
+					+ $"{Files.Count} changed file(s): {string.Join(", ", extensions.Order())})");
+			}
 		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested)
+		{
+			CliLog.Write("semantics", "extra-language server startup cancelled");
+		}
+	}
+
+	async Task LoadPythonAsync(IReadOnlySet<string> extensions, CancellationToken ct)
+	{
 		var spec = LanguageServers.Python();
-		if (spec is not null && await TryStartPythonAsync(spec, python, ct))
+		if (spec is not null && await TryStartLanguageAsync(spec, extensions, ct, PythonOptions()))
 			return;
 		// Either there was nothing to start or what there was did not run; both leave the
 		// review unable to read its own Python, so a server is installed rather than asked
@@ -2215,7 +2392,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		using (Busy.Begin("Installing a Python language server"))
 		{
 			if (await LanguageServers.InstallPythonAsync(RepoPath, ct) is { } installed
-				&& await TryStartPythonAsync(installed, python, ct))
+				&& await TryStartLanguageAsync(installed, extensions, ct, PythonOptions()))
 			{
 				return;
 			}
@@ -2224,44 +2401,77 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		Avalonia.Threading.Dispatcher.UIThread.Post(() => Factory?.ShowPane("Log"));
 	}
 
-	/// <summary>
-	/// Starts one Python server per side and hangs both on the review. False when the server
-	/// did not run, which is a thing to try another server about rather than to fail on.
-	/// </summary>
-	async Task<bool> TryStartPythonAsync(LspServerSpec spec, IReadOnlySet<string> extensions,
+	async Task LoadConfiguredLanguageAsync(string name, LspServerSpec? spec, IReadOnlySet<string> extensions,
 		CancellationToken ct)
 	{
+		if (spec is not null && await TryStartLanguageAsync(spec, extensions, ct))
+			return;
+		StatusMessage?.Invoke($"No {name} semantics for this review - see the Log pane");
+		Avalonia.Threading.Dispatcher.UIThread.Post(() => Factory?.ShowPane("Log"));
+	}
+
+	(LanguageOptions Options, Func<string, object?> Settings) PythonOptions()
+	{
+		// Resolved against the repository rather than the worktree: a virtual environment is not
+		// committed, so the checkout under review never has one, and the reader's own does.
+		string? interpreter = PythonEnvironment.InterpreterFor(RepoPath);
+		return (new LanguageOptions(PythonEnvironment.InitializationOptions(interpreter)),
+			section => PythonEnvironment.SettingsFor(section, interpreter));
+	}
+
+	sealed record LanguageOptions(object? InitializationOptions = null);
+
+	/// <summary>
+	/// Starts one language server per side and hangs both on the review. False when the server
+	/// did not run, which is a thing to try another server about rather than to fail on.
+	/// </summary>
+	async Task<bool> TryStartLanguageAsync(LspServerSpec spec, IReadOnlySet<string> extensions,
+		CancellationToken ct, (LanguageOptions Options, Func<string, object?> Settings)? configuration = null)
+	{
 		using var busy = Busy.Begin($"Starting {spec.Name}");
+		LspSemanticProvider? head = null;
+		LspSemanticProvider? baseSide = null;
+		bool attached = false;
 		try
 		{
-			// Resolved against the repository rather than the worktree: a virtual environment
-			// is not committed, so the checkout under review never has one, and the reader's
-			// own does.
-			string? interpreter = PythonEnvironment.InterpreterFor(RepoPath);
-			var options = PythonEnvironment.InitializationOptions(interpreter);
-			object? Settings(string section) => PythonEnvironment.SettingsFor(section, interpreter);
-			var head = new LspSemanticProvider(
-				await LspConnection.StartAsync(spec, WorktreePath!, ct, options, Settings),
+			var options = configuration?.Options.InitializationOptions;
+			var settings = configuration?.Settings;
+			head = new LspSemanticProvider(
+				await LspConnection.StartAsync(spec, WorktreePath!, ct, options, settings),
 				WorktreePath!, spec.Name);
 			head.StateChanged += () => SemanticsChanged?.Invoke();
 			// The base side is a second server on a checkout of the base revision: a language
 			// server holds one text per file, so the two revisions cannot be one process.
-			ISemanticProvider? baseSide = null;
 			if (await EnsureBaseWorktreeAsync(ct) is { } baseTree)
 			{
 				baseSide = new LspSemanticProvider(
-					await LspConnection.StartAsync(spec, baseTree, ct, options, Settings),
+					await LspConnection.StartAsync(spec, baseTree, ct, options, settings),
 					baseTree, spec.Name + " (base)");
 			}
+			ct.ThrowIfCancellationRequested();
 			languages.Add(new LanguageProviders(extensions, head, baseSide));
-			SemanticsChanged?.Invoke();
+			attached = true;
+			if (Scopes.InScope)
+				await ApplyScopeSemanticsAsync();
+			else if (DirtyWorktreePath is not null)
+				await ApplyDirtySemanticsAsync(ct);
+			else
+				SemanticsChanged?.Invoke();
 			return true;
 		}
 		catch (ToolFailedException ex)
 		{
-			CliLog.Write(spec.Name, $"did not start: {ex.Message}. Command was: "
-				+ $"{spec.Executable} {string.Join(' ', spec.Arguments)}");
+			CliLog.WriteException(spec.Name,
+				$"did not start. Command was: {spec.Executable} {string.Join(' ', spec.Arguments)}", ex);
 			return false;
+		}
+		finally
+		{
+			if (!attached)
+			{
+				baseSide?.Dispose();
+				head?.Dispose();
+			}
 		}
 	}
 
@@ -2361,6 +2571,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (IOException ex)
 		{
+			CliLog.WriteException("action", $"reading {location.FilePath} failed", ex);
 			StatusMessage?.Invoke($"{location.FilePath} could not be read: {ex.Message}");
 			return;
 		}
@@ -2413,8 +2624,9 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (Exception ex)
 		{
+			CliLog.WriteException("action", $"decompiling {target.ReflectionName} failed", ex);
 			StatusMessage?.Invoke($"Decompiling {target.TypeName} failed: {ex.Message}");
-			CliLog.Write("action", $"decompile {target.ReflectionName} FAILED: {ex.Message}");
+			CliLog.WriteException("action", $"decompile {target.ReflectionName} FAILED", ex);
 		}
 	}
 
@@ -2808,18 +3020,21 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// and is missing or stale often enough to matter. Cached for the process - a repository
 	/// does not change its default branch while it is being reviewed.
 	/// </summary>
-	public async Task<string> GetDefaultBranchAsync()
+	public async Task<string> GetDefaultBranchAsync(CancellationToken ct = default)
 	{
 		if (defaultBranch is { } known)
 			return known;
 		try
 		{
-			return defaultBranch = await Host.GetDefaultBranchAsync();
+			string branch = await Host.GetDefaultBranchAsync(ct);
+			if (string.IsNullOrWhiteSpace(branch))
+				throw new RefusedException($"{HostName} did not name a default branch.");
+			return defaultBranch = branch;
 		}
-		catch (ToolFailedException)
+		catch (Exception ex) when (ex is ToolFailedException or RefusedException)
 		{
-			string local = await Git.GetDefaultBaseAsync();
-			string prefix = await Git.GetRemoteAsync() + "/";
+			string local = await Git.GetDefaultBaseAsync(ct);
+			string prefix = await Git.GetRemoteAsync(ct) + "/";
 			return defaultBranch = local.StartsWith(prefix, StringComparison.Ordinal)
 				? local[prefix.Length..]
 				: local;
@@ -2827,7 +3042,8 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	}
 
 	/// <summary>The ref to review and rebase against: the default branch as the remote has it.</summary>
-	public async Task<string> GetDefaultBaseAsync() => await Git.RemoteBranchAsync(await GetDefaultBranchAsync());
+	public async Task<string> GetDefaultBaseAsync(CancellationToken ct = default)
+		=> await Git.RemoteBranchAsync(await GetDefaultBranchAsync(ct), ct);
 
 	/// <summary>
 	/// Takes the current pull request out of draft, and says what happened either way.
@@ -2859,6 +3075,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (ToolFailedException ex)
 		{
+			CliLog.WriteException("action", $"marking PR #{pr.Number} ready failed", ex);
 			return $"Could not mark #{pr.Number} ready: {ex.Message}";
 		}
 	}
@@ -2884,6 +3101,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (ToolFailedException ex)
 		{
+			CliLog.WriteException("action", "reading the merge state failed", ex);
 			return $"Could not read the merge state: {ex.Message}";
 		}
 		if (!state.CanMerge)
@@ -2921,6 +3139,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (ToolFailedException ex)
 		{
+			CliLog.WriteException("action", $"merging PR #{pr.Number} failed", ex);
 			return $"Merge failed: {ex.Message}";
 		}
 	}

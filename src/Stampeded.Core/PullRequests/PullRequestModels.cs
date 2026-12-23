@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace Stampeded.Core.PullRequests;
@@ -31,7 +33,52 @@ public sealed record PrSummary(
 	IReadOnlyList<PrLatestReview>? LatestReviews = null,
 	IReadOnlyList<PrReviewRequest>? ReviewRequests = null,
 	PrRepoOwner? HeadRepositoryOwner = null)
+	: INotifyPropertyChanged
 {
+	int? loadedAdditions;
+	int? loadedDeletions;
+	int? loadedChangedFiles;
+	bool statsLoading;
+
+	public event PropertyChangedEventHandler? PropertyChanged;
+
+	void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+		=> PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+	public void BeginStatsLoading()
+	{
+		StatsLoading = true;
+	}
+
+	public void SetDiffStats(PrDiffStats stats)
+	{
+		loadedAdditions = stats.Additions;
+		loadedDeletions = stats.Deletions;
+		loadedChangedFiles = stats.ChangedFiles;
+		StatsLoading = false;
+		OnPropertyChanged(nameof(AddedDisplay));
+		OnPropertyChanged(nameof(RemovedDisplay));
+		OnPropertyChanged(nameof(StatsTip));
+	}
+
+	public void EndStatsLoading()
+	{
+		StatsLoading = false;
+		OnPropertyChanged(nameof(StatsTip));
+	}
+
+	public bool StatsLoading
+	{
+		get => statsLoading;
+		private set
+		{
+			if (statsLoading == value)
+				return;
+			statsLoading = value;
+			OnPropertyChanged();
+		}
+	}
+
 	/// <summary>The login gh is authenticated as, stamped on after the list is read: only
 	/// that tells "approved" apart from "approved by the reader".</summary>
 	public string? ViewerLogin { get; init; }
@@ -72,22 +119,45 @@ public sealed record PrSummary(
 	public bool ReviewRequestedFromMe => ViewerLogin is { Length: > 0 } me
 		&& ReviewRequests?.Any(r => string.Equals(r.Login, me, StringComparison.OrdinalIgnoreCase)) == true;
 
+	public bool AuthoredByMe => ViewerLogin is { Length: > 0 } me
+		&& string.Equals(Author?.Login, me, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// The provider-neutral order for open pull request lists: what asks the reader for a review,
+	/// then their own work, then reviews still needing attention. Rows that are already handled
+	/// sink, and drafts go last because they are not asking for review yet.
+	/// </summary>
+	public int ListPriority => ReviewRequestedFromMe ? 0
+		: AuthoredByMe ? 1
+		: IsDraft ? 5
+		: ApprovedByMe ? 4
+		: IsApproved || ChangesRequested ? 3
+		: 2;
+
 	/// <summary>Approved, but not by the reader - so the two badges never both show.</summary>
 	public bool ApprovedByOthers => IsApproved && !ApprovedByMe;
 
 	public string NumberDisplay => $"#{Number}";
 
-	/// <summary>The size of the change, as GitHub counts it. Kept to the line totals: this
+	/// <summary>The size of the change, as the host counts it. Kept to the line totals: this
 	/// shares a line with the branches, and the file count is in the tooltip.</summary>
-	public string AddedDisplay => $"+{Additions}";
+	int DisplayAdditions => loadedAdditions ?? Additions;
 
-	public string RemovedDisplay => $"-{Deletions}";
+	int DisplayDeletions => loadedDeletions ?? Deletions;
+
+	int DisplayChangedFiles => loadedChangedFiles ?? ChangedFiles;
+
+	public string AddedDisplay => $"+{DisplayAdditions}";
+
+	public string RemovedDisplay => $"-{DisplayDeletions}";
 
 	/// <summary>The whole of the branch line, for when the column is too narrow to show it.</summary>
 	public string BranchesTip => $"{HeadRefName} -> {BaseRefName}, by {Author?.Login ?? "unknown"}";
 
-	public string StatsTip => $"{ChangedFiles} changed file(s), {Additions} line(s) added, "
-		+ $"{Deletions} removed, as GitHub counts them";
+	public string StatsTip => StatsLoading
+		? "Line counts are still loading."
+		: $"{DisplayChangedFiles} changed file(s), {DisplayAdditions} line(s) added, "
+			+ $"{DisplayDeletions} removed, as the host counts them";
 }
 
 public sealed record PrDetail(
@@ -98,7 +168,11 @@ public sealed record PrDetail(
 	string HeadRefName,
 	string State,
 	PrAuthor? Author,
-	bool IsDraft = false);
+	bool IsDraft = false,
+	PrCommit? MergeCommit = null,
+	string? ComparisonBaseSha = null);
+
+public sealed record PrCommit(string Oid);
 
 /// <summary>One check on a pull request. <see cref="RunId"/> names the run whose failed log
 /// can be fetched - GitHub Actions' run id, Azure DevOps' build id - and is null for a check

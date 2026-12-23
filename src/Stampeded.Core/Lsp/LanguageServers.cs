@@ -17,7 +17,50 @@ public static class LanguageServers
 	public static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ExtensionsByLanguage =
 		new Dictionary<string, IReadOnlySet<string>> {
 			["python"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".py", ".pyi" },
+			["cpp"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+				".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
+			},
 		};
+
+	/// <summary>
+	/// The C/C++ server to run, or null when there is none to run. <c>STAMPEDED_CPP_LSP</c>
+	/// overrides the search with a command line of its own.
+	/// </summary>
+	public static LspServerSpec? Cpp(string repoPath)
+	{
+		if (FromEnvironment("STAMPEDED_CPP_LSP") is { } configured)
+			return configured;
+		if (OnPath("clangd") is not { } clangd)
+		{
+			CliLog.Write("clangd", "no C/C++ language server on PATH");
+			return null;
+		}
+		var arguments = new List<string> { "--background-index" };
+		if (CompileCommandsDir(repoPath) is { } compileCommandsDir)
+			arguments.Add("--compile-commands-dir=" + compileCommandsDir);
+		CliLog.Write("clangd", $"server: {clangd} {string.Join(' ', arguments)} (on PATH)");
+		return new LspServerSpec("clangd", clangd, [.. arguments]);
+	}
+
+	public static string? CompileCommandsDir(string repoPath)
+	{
+		foreach (string candidate in new[] {
+			repoPath,
+			Path.Combine(repoPath, "build"),
+			Path.Combine(repoPath, "out", "build"),
+		}.Concat(Directory.Exists(repoPath)
+			? Directory.EnumerateDirectories(repoPath, "cmake-build-*", SearchOption.TopDirectoryOnly)
+			: []))
+		{
+			if (File.Exists(Path.Combine(candidate, "compile_commands.json")))
+			{
+				CliLog.Write("clangd", $"compile commands: {candidate}");
+				return candidate;
+			}
+		}
+		CliLog.Write("clangd", "no compile_commands.json found in the source checkout; clangd will use its fallback flags");
+		return null;
+	}
 
 	/// <summary>
 	/// The Python server to run, or null when there is none to run. <c>STAMPEDED_PYTHON_LSP</c>
@@ -111,7 +154,7 @@ public static class LanguageServers
 		}
 		catch (ToolFailedException ex)
 		{
-			CliLog.Write("basedpyright", $"install failed: {ex.Message}");
+			CliLog.WriteException("basedpyright", "install failed", ex);
 			return null;
 		}
 		var installed = Installed();

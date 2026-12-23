@@ -3,6 +3,13 @@
              xmlns:panes="using:Stampeded.Panes"
              x:Class="Stampeded.Panes.CommitsPaneView"
              x:DataType="panes:CommitsPaneViewModel">
+  <UserControl.Styles>
+    <!-- The commit the review is narrowed to, in a colour of its own: the background already
+         says which row is selected, and the two are often different commits. -->
+    <Style Selector="TextBlock.current">
+      <Setter Property="Foreground" Value="{DynamicResource Stampeded.LinkForeground}" />
+    </Style>
+  </UserControl.Styles>
   <DockPanel>
     <TextBlock DockPanel.Dock="Bottom" Margin="6,4" Opacity="0.7" TextWrapping="Wrap"
                Text="{Binding State.Status}" />
@@ -11,11 +18,24 @@
     <Grid RowDefinitions="3*,4,2*">
       <Grid Grid.Row="0" ColumnDefinitions="3*,4,2*">
         <ListBox Grid.Column="0" x:Name="CommitList" ItemsSource="{Binding Commits}"
-                 SelectionChanged="OnCommitSelected" FontFamily="monospace" FontSize="12">
+                 SelectedItem="{Binding State.SelectedCommit}"
+                 SelectionChanged="OnCommitSelected" DoubleTapped="OnCommitOpened"
+                 FontFamily="monospace" FontSize="12">
+          <ListBox.ContextMenu>
+            <ContextMenu Opening="OnCommitMenuOpening">
+              <MenuItem Header="Copy Commit Hash" x:Name="CopyHashItem" Click="OnCopyCommitHash" />
+              <MenuItem Header="Copy Short Hash" x:Name="CopyShortHashItem" Click="OnCopyShortHash" />
+              <MenuItem Header="Copy Subject" x:Name="CopySubjectItem" Click="OnCopySubject" />
+              <MenuItem Header="Copy Message" x:Name="CopyMessageItem" Click="OnCopyMessage" />
+              <Separator />
+              <MenuItem Header="Review This Commit" x:Name="ReviewCommitItem" Click="OnReviewCommit" />
+              <MenuItem Header="{Binding HostName, StringFormat='Open on {0}'}" x:Name="OpenCommitOnHostItem" Click="OnOpenCommitOnHost" />
+            </ContextMenu>
+          </ListBox.ContextMenu>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="panes:CommitRow">
               <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"
-                         FontWeight="{Binding Weight}" />
+                         FontWeight="{Binding Weight}" Classes.current="{Binding IsCurrent}" />
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>

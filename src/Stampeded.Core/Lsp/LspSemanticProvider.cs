@@ -129,12 +129,14 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 		}
 		catch (IOException ex)
 		{
-			CliLog.Write(name, $"read {relPath} FAILED: {ex.Message}");
+			CliLog.WriteException(name, $"read {relPath} FAILED", ex);
 			return null;
 		}
 	}
 
 	static string LanguageIdOf(string relPath) => Path.GetExtension(relPath).ToLowerInvariant() switch {
+		".c" => "c",
+		".cc" or ".cpp" or ".cxx" or ".h" or ".hh" or ".hpp" or ".hxx" => "cpp",
 		".py" or ".pyi" => "python",
 		".cs" => "csharp",
 		".ts" => "typescript",

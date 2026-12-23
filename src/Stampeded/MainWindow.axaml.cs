@@ -9,6 +9,9 @@ namespace Stampeded;
 
 public partial class MainWindow : Window
 {
+	bool closeAfterShutdown;
+	bool shutdownStarted;
+
 	// The menu items this file has to reach: the ones whose state is not a binding away, and the
 	// two whose submenu is built when it opens. A menu item is a model object rather than a
 	// control, so it cannot carry an x:Name and Avalonia generates no field for one - what names
@@ -16,7 +19,7 @@ public partial class MainWindow : Window
 	readonly NativeMenuItem recentMenu, buildSolutionMenu, exitItem,
 		nextHunkItem, prevHunkItem, nextUncoveredItem, historyOfSelectionItem,
 		backItem, forwardItem,
-		sideBySideItem, blameItem, markdownPreviewItem, multiRowTabsItem, pointerCrossHairItem, debugHereItem,
+		sideBySideItem, ignoreWhitespaceItem, blameItem, markdownPreviewItem, multiRowTabsItem, pointerCrossHairItem, debugHereItem,
 		lightThemeItem, darkThemeItem;
 
 	public MainWindow()
@@ -35,6 +38,7 @@ public partial class MainWindow : Window
 		backItem = Named("BackItem");
 		forwardItem = Named("ForwardItem");
 		sideBySideItem = Named("SideBySideItem");
+		ignoreWhitespaceItem = Named("IgnoreWhitespaceItem");
 		blameItem = Named("BlameItem");
 		markdownPreviewItem = Named("MarkdownPreviewItem");
 		multiRowTabsItem = Named("MultiRowTabsItem");
@@ -43,8 +47,8 @@ public partial class MainWindow : Window
 		lightThemeItem = Named("Light");
 		darkThemeItem = Named("Dark");
 		WindowPlacement.Attach(this);
-		DataContext = new MainViewModel();
 		ScreenshotWatcher.Attach(this);
+		Closing += OnClosing;
 		// A menu about to be shown is the only moment its per-document state is not stale, and
 		// each platform says so differently: the exported macOS menu asks the model for an
 		// update, while the bar drawn inside the window raises a routed event from the item that
@@ -69,6 +73,44 @@ public partial class MainWindow : Window
 			review.Items.RemoveAt(index);
 			if (index > 0 && review.Items[index - 1] is NativeMenuItemSeparator separator)
 				review.Items.Remove(separator);
+		}
+	}
+
+	async void OnClosing(object? sender, WindowClosingEventArgs e)
+	{
+		if (closeAfterShutdown || App.Workspace is null)
+			return;
+		e.Cancel = true;
+		if (shutdownStarted)
+			return;
+		shutdownStarted = true;
+		if (DataContext is MainViewModel vm)
+		{
+			vm.ShutdownTitle = "Closing Stampeded";
+			vm.ShutdownText = "Stopping background work and language servers...";
+			vm.IsShuttingDown = true;
+		}
+		Core.Infra.CliLog.Write("app", "shutdown requested; showing cleanup progress");
+		await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Render);
+		try
+		{
+			if (App.Workspace is { } workspace)
+			{
+				if (DataContext is MainViewModel vm2)
+					vm2.ShutdownText = "Stopping servers and removing review worktrees...";
+				await workspace.ShutdownAsync(cleanupWorktrees: true, cleanupTimeout: TimeSpan.FromSeconds(10));
+				App.Workspace = null;
+			}
+		}
+		catch (Exception ex)
+		{
+				Core.Infra.CliLog.WriteException("app", "shutdown cleanup failed; closing window", ex);
+		}
+		finally
+		{
+			Core.Infra.CliLog.Write("app", "shutdown cleanup finished; closing window");
+			closeAfterShutdown = true;
+			Close();
 		}
 	}
 
@@ -267,6 +309,7 @@ public partial class MainWindow : Window
 	}
 
 	void OnOpenFromUrl(object? s, EventArgs e) => PromptUrlAsync().HandleExceptions();
+	void OnOpenPrByNumber(object? s, EventArgs e) => PromptPrNumberAsync().HandleExceptions();
 
 	async Task PromptUrlAsync()
 	{
@@ -275,6 +318,25 @@ public partial class MainWindow : Window
 			"Open", "https://github.com/owner/repo/pull/123").ShowDialog<string?>(this);
 		if (!string.IsNullOrWhiteSpace(url))
 			await App.OpenFromUrlAsync(url);
+	}
+
+	async Task PromptPrNumberAsync()
+	{
+		if (App.Workspace is not { } workspace)
+			return;
+		string? input = await new TextPromptWindow("Open Pull Request",
+			"Pull request number (including closed pull requests):", "Open", "123")
+			.ShowDialog<string?>(this);
+		if (!int.TryParse(input, out int number) || number <= 0)
+		{
+			if (!string.IsNullOrWhiteSpace(input))
+				workspace.PostStatus($"Not a valid pull request number: {input}");
+			return;
+		}
+		if (workspace.StartPage is { } start)
+			start.OpenPrNumber(number);
+		else
+			await workspace.OpenPrAsync(number);
 	}
 
 	/// <summary>The view of the document in front. Commands go there rather than to whichever
@@ -300,6 +362,8 @@ public partial class MainWindow : Window
 	void OnHighlightOccurrences(object? s, EventArgs e) => View?.HighlightOccurrencesCommand();
 	void OnSideBySide(object? s, EventArgs e)
 		=> App.Workspace?.SetDiffLayoutAsync(!DiffLayoutPreference.SideBySide).HandleExceptions();
+	void OnIgnoreWhitespace(object? s, EventArgs e)
+		=> App.Workspace?.SetIgnoreWhitespaceAsync(!IgnoreWhitespacePreference.Enabled).HandleExceptions();
 	void OnCloseDocument(object? s, EventArgs e) => App.Workspace?.CloseActiveDocument();
 
 	void OnShowPane(object? s, EventArgs e)
@@ -367,8 +431,10 @@ public partial class MainWindow : Window
 
 	// The overview page's commands, so they are reachable without going back to that tab.
 	void OnEnterCommitScope(object? s, EventArgs e) => App.Workspace?.Scopes.EnterCommitAsync().HandleExceptions();
+	void OnFirstCommit(object? s, EventArgs e) => App.Workspace?.Scopes.FirstCommitAsync().HandleExceptions();
 	void OnNextCommit(object? s, EventArgs e) => App.Workspace?.Scopes.StepCommitAsync(1).HandleExceptions();
 	void OnPreviousCommit(object? s, EventArgs e) => App.Workspace?.Scopes.StepCommitAsync(-1).HandleExceptions();
+	void OnLastCommit(object? s, EventArgs e) => App.Workspace?.Scopes.LastCommitAsync().HandleExceptions();
 	void OnExitCommitScope(object? s, EventArgs e) => App.Workspace?.Scopes.ExitAsync().HandleExceptions();
 	void OnOpenVsCode(object? s, EventArgs e) => App.Workspace?.OpenInVsCodeAsync(oldSide: false).HandleExceptions();
 	void OnOpenFixtures(object? s, EventArgs e) => App.Workspace?.OpenAffectedFixturesInILSpyAsync().HandleExceptions();
@@ -381,6 +447,7 @@ public partial class MainWindow : Window
 	void OnPassFromMarked(object? s, EventArgs e) => UsePassBaseline(PassBaselineKind.MarkedViewed);
 	void OnPassFromSubmitted(object? s, EventArgs e) => UsePassBaseline(PassBaselineKind.SubmittedReview);
 	void OnPassFromOpened(object? s, EventArgs e) => UsePassBaseline(PassBaselineKind.Opened);
+	void OnPassFromCommit(object? s, EventArgs e) => PromptPassBaselineCommitAsync().HandleExceptions();
 
 	static void UsePassBaseline(PassBaselineKind kind)
 	{
@@ -388,6 +455,20 @@ public partial class MainWindow : Window
 			return;
 		workspace.Scopes.UsePassBaseline(kind);
 		workspace.Scopes.EnterSinceLastPassAsync().HandleExceptions();
+	}
+
+	async Task PromptPassBaselineCommitAsync()
+	{
+		if (App.Workspace is not { } workspace)
+			return;
+		string? reference = await new TextPromptWindow("Review Changes Since",
+			"Git commit-ish to compare this review against:", "Review", "HEAD~1, main, abc123")
+			.ShowDialog<string?>(this);
+		if (!string.IsNullOrWhiteSpace(reference)
+			&& await workspace.Scopes.UsePassBaselineCommitAsync(reference))
+		{
+			await workspace.Scopes.EnterSinceLastPassAsync();
+		}
 	}
 
 	void OnOpenStart(object? s, EventArgs e) => App.Workspace?.OpenStart();
@@ -512,6 +593,7 @@ public partial class MainWindow : Window
 		prevHunkItem.IsEnabled = Has(ReviewCommands.JumpToHunk);
 		nextUncoveredItem.IsEnabled = Has(ReviewCommands.JumpToUncovered);
 		sideBySideItem.IsChecked = DiffLayoutPreference.SideBySide;
+		ignoreWhitespaceItem.IsChecked = IgnoreWhitespacePreference.Enabled;
 		blameItem.IsEnabled = Has(ReviewCommands.ToggleBlame);
 		blameItem.IsChecked = view?.BlameVisible ?? false;
 		// Only where there is something to render. Offered on a .cs file it would do nothing,

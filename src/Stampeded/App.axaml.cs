@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
+using Stampeded.Core.Bitbucket;
 using Stampeded.Core.AzureDevOps;
 using Stampeded.Core.GitHub;
 using Stampeded.Core.Infra;
@@ -37,12 +38,53 @@ public class App : Application
 			return;
 		}
 		CliLog.Write("action", $"open repository {path}");
-		Workspace?.Shutdown();
+		var host = await ResolveHostAsync(window, path);
+		if (host is null)
+		{
+			Workspace?.PostStatus($"Opening {path} cancelled: no pull-request provider chosen.");
+			return;
+		}
+		if (Workspace is { } current)
+		{
+			if (window.DataContext is MainViewModel vm)
+			{
+				vm.ShutdownTitle = "Switching Repository";
+				vm.ShutdownText = "Stopping the current review...";
+				vm.IsShuttingDown = true;
+			}
+			try
+			{
+				await current.ShutdownAsync(cleanupWorktrees: false);
+			}
+			catch (Exception ex)
+			{
+				CliLog.WriteException("app", $"repository switch cleanup failed; opening {path} anyway", ex);
+			}
+		}
 		Program.RepoPath = path;
-		Program.Host = await PullRequestHosts.ForAsync(path);
+		Program.Host = host;
 		window.DataContext = new MainViewModel();
 		if (prNumber is { } pr)
 			await (Workspace?.OpenPrAsync(pr) ?? Task.CompletedTask);
+	}
+
+	static async Task<IPullRequestHost?> ResolveHostAsync(Window owner, string path)
+	{
+		var host = await PullRequestHosts.TryForAsync(path);
+		if (host is not null)
+			return host;
+		bool useGitHub = await new ConfirmWindow("Pull Request Provider",
+			"Stampeded could not identify this checkout's pull-request provider from its origin remote. "
+			+ "Open it with the GitHub provider?\n\n"
+			+ "Azure DevOps and Bitbucket need a recognized remote URL so Stampeded can read the organization, project and repository.",
+			"Use GitHub").ShowDialog<bool>(owner);
+		if (!useGitHub)
+		{
+			CliLog.Write("host", "provider question declined");
+			return null;
+		}
+		CliLog.Write("host", "provider chosen as GitHub");
+		return PullRequestHosts.GitHub(path);
 	}
 
 	static bool IsRepository(string path)
@@ -82,7 +124,7 @@ public class App : Application
 		return picks.Count == 1 ? picks[0].Path.LocalPath : null;
 	}
 
-	/// <summary>Opens a repository or pull-request URL of either host: an already-cloned
+	/// <summary>Opens a repository or pull-request URL of any host: an already-cloned
 	/// repository (any remote matched against the current and recent repos) is reused;
 	/// otherwise the folder to clone into is asked for, and a blobless partial clone is made
 	/// there.</summary>
@@ -90,9 +132,8 @@ public class App : Application
 	{
 		CliLog.Write("action", $"open from URL {input}");
 		int? prNumber;
-		// Azure DevOps first: its URLs have no scheme-less form GitHub's grammar refuses, and
-		// GitHub's - which also accepts a bare "owner/repo" - would read "dev.azure.com/org/..."
-		// as a repository called org owned by dev.azure.com.
+		// Host-specific URLs first: GitHub's grammar also accepts a bare "owner/repo", so it has
+		// to be the fallback after hosts whose URL shape names the server too.
 		string name, folder;
 		Func<string, bool> remoteMatches;
 		// The command that makes the clone, given the target directory - which is only known
@@ -109,6 +150,15 @@ public class App : Application
 				$"https://dev.azure.com/{Uri.EscapeDataString(org)}/{Uri.EscapeDataString(project)}"
 					+ $"/_git/{Uri.EscapeDataString(adoRepo)}", target]);
 		}
+		else if (BitbucketUrl.TryParse(input, out string bitbucketBase, out string bitbucketProject,
+			out string bitbucketRepo, out prNumber))
+		{
+			name = $"{bitbucketProject}/{bitbucketRepo}";
+			folder = bitbucketRepo;
+			remoteMatches = remotes => BitbucketUrl.AnyRemoteMatches(remotes, bitbucketBase, bitbucketProject, bitbucketRepo);
+			clone = target => ("git", ["clone", "--filter=blob:none",
+				BitbucketUrl.CloneUrlFor(input, bitbucketBase, bitbucketProject, bitbucketRepo), target]);
+		}
 		else if (GitHubUrl.TryParse(input, out string owner, out string repo, out prNumber))
 		{
 			name = $"{owner}/{repo}";
@@ -118,8 +168,8 @@ public class App : Application
 		}
 		else
 		{
-			CliLog.Write("action", $"not a GitHub or Azure DevOps repository or PR URL: {input}");
-			Workspace?.PostStatus($"Not a GitHub or Azure DevOps repository or PR URL: {input}");
+			CliLog.Write("action", $"not a GitHub, Azure DevOps or Bitbucket repository or PR URL: {input}");
+			Workspace?.PostStatus($"Not a GitHub, Azure DevOps or Bitbucket repository or PR URL: {input}");
 			return;
 		}
 		var candidates = new List<string> { Program.RepoPath };
@@ -170,7 +220,7 @@ public class App : Application
 			}
 			catch (ToolFailedException ex)
 			{
-				CliLog.Write("action", $"clone of {name} failed: {ex.Message}");
+				CliLog.WriteException("action", $"clone of {name} failed", ex);
 				Workspace?.PostStatus($"Clone failed: {ExternalTool.Explain(ex)}");
 				return;
 			}
@@ -202,8 +252,11 @@ public class App : Application
 		if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
 			desktop.MainWindow = new MainWindow();
-			desktop.ShutdownRequested += (_, _) => Workspace?.Shutdown();
-			foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP })
+			desktop.ShutdownRequested += (_, _) => {
+				Workspace?.Shutdown();
+				Workspace = null;
+			};
+			foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGHUP })
 			{
 				signalHandlers.Add(PosixSignalRegistration.Create(signal, context => {
 					// Not cancelled: the process is still going to end, and holding it open
@@ -212,12 +265,67 @@ public class App : Application
 					CliLog.Write("app", $"{context.Signal}: stopped the review's servers");
 				}));
 			}
-			if (Program.AutoOpenPr is { } pr)
-			{
-				// --pr N means "open guided": land the wizard on Triage like Open Guided does.
-				OpenAutoPrAsync(pr).HandleExceptions();
-			}
+			OpenStartupRepositoryAsync().HandleExceptions();
 		}
 		base.OnFrameworkInitializationCompleted();
+	}
+
+	static async Task OpenStartupRepositoryAsync()
+	{
+		if (!IsRepository(Program.RepoPath))
+		{
+			string detail = Program.StartupRevision is { Length: > 0 } revision
+				? $"; cannot open revision {revision} without a repository context"
+				: "";
+			CliLog.Write("app", $"startup path is not a git repository: {Program.RepoPath}{detail}");
+			return;
+		}
+		await OpenRepositoryAsync(Program.RepoPath);
+		if (Workspace is null)
+			return;
+		if (Program.AutoOpenPr is { } pr)
+		{
+			// --pr N means "open guided": land the wizard on Triage like Open Guided does.
+			await OpenAutoPrAsync(pr);
+		}
+		else if (Program.StartupRevision is { Length: > 0 } revision)
+		{
+			await OpenStartupRevisionAsync(revision);
+		}
+	}
+
+	static async Task OpenStartupRevisionAsync(string revision)
+	{
+		if (Workspace is not { } workspace)
+			return;
+		try
+		{
+			var (baseRef, headRef) = await StartupRangeAsync(workspace, revision);
+			CliLog.Write("action", $"startup revision {revision}: opening {baseRef}..{headRef}");
+			await workspace.OpenLocalRangeAsync(baseRef, headRef);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			string reason = ex is ToolFailedException failure ? ExternalTool.Explain(failure) : ex.Message;
+			CliLog.Write("error", $"startup revision {revision} failed: {reason}");
+			workspace.PostStatus($"Could not open startup revision {revision}: {reason}");
+		}
+	}
+
+	static async Task<(string Base, string Head)> StartupRangeAsync(ReviewWorkspace workspace, string revision)
+	{
+		string text = revision.Trim();
+		int range = text.IndexOf("..", StringComparison.Ordinal);
+		if (range >= 0)
+		{
+			string dots = text[(range + 2)..].StartsWith(".", StringComparison.Ordinal) ? "..." : "..";
+			string baseRef = text[..range];
+			string headRef = text[(range + dots.Length)..];
+			if (baseRef.Length == 0 || headRef.Length == 0)
+				throw new RefusedException($"A startup range needs both sides: {revision}");
+			return (baseRef, headRef);
+		}
+
+		return (await workspace.GetDefaultBaseAsync(), text);
 	}
 }

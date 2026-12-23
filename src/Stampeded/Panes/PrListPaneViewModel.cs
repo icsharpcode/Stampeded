@@ -1,11 +1,9 @@
-using System.Collections.ObjectModel;
-
 using CommunityToolkit.Mvvm.ComponentModel;
 
 using Dock.Model.Mvvm.Controls;
 
-using Stampeded.Core.PullRequests;
 using Stampeded.Core.Infra;
+using Stampeded.Core.PullRequests;
 
 namespace Stampeded.Panes;
 
@@ -18,6 +16,9 @@ public sealed partial class PrListState : ObservableObject
 	/// on a good connection and forever on none, and an empty list says neither.</summary>
 	[ObservableProperty]
 	bool loading;
+
+	[ObservableProperty]
+	bool statsLoading;
 }
 
 /// <summary>
@@ -26,18 +27,31 @@ public sealed partial class PrListState : ObservableObject
 public class PrListPaneViewModel : Tool
 {
 	readonly ReviewWorkspace workspace;
+	readonly object statsCacheGate = new();
+	readonly Dictionary<DiffStatsKey, PrDiffStats> statsCache = [];
+	CancellationTokenSource? statsCts;
+	int loadVersion;
+	readonly HashSet<int> visibleStatsPriority = [];
+	readonly SemaphoreSlim statsPriorityChanged = new(0);
 	/// <summary>Whose pull request it is - "GitHub", "Azure DevOps" - for the headers and
 	/// tooltips that name the host.</summary>
 	public string HostName => workspace.HostName;
 
-	public ObservableCollection<PrSummary> Items { get; } = [];
+	public ResettableObservableCollection<PrSummary> Items { get; } = [];
 	public PrListState State { get; } = new();
 
 	public PrListPaneViewModel(ReviewWorkspace workspace)
 	{
 		this.workspace = workspace;
 		workspace.StatusMessage += message => State.Status = message;
-		LoadAsync().HandleExceptions();
+	}
+
+	public void CancelBackgroundWork()
+	{
+		loadVersion++;
+		statsCts?.Cancel();
+		State.Loading = false;
+		State.StatsLoading = false;
 	}
 
 	/// <summary>Opens a local base..head range review ("master..my-branch"; merge-base
@@ -67,11 +81,16 @@ public class PrListPaneViewModel : Tool
 		}
 	}
 
-	public async Task LoadAsync()
+	public async Task LoadAsync(CancellationToken ct = default)
 	{
+		int version = ++loadVersion;
+		statsCts?.Cancel();
+		statsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		State.Status = "Loading pull requests...";
 		State.Loading = true;
+		State.StatsLoading = false;
 		var rows = new List<PrSummary>();
+		bool loaded = false;
 		try
 		{
 			if (!await workspace.Git.IsRepositoryAsync())
@@ -79,30 +98,25 @@ public class PrListPaneViewModel : Tool
 				State.Status = $"Not a git repository: {workspace.RepoPath}";
 				return;
 			}
-			var prs = await workspace.Host.ListOpenPrsAsync();
-			string? originOwner = await workspace.Git.GetOriginOwnerAsync();
+			var prs = await workspace.Host.ListOpenPrsAsync(ct);
+			ct.ThrowIfCancellationRequested();
+			string? originOwner = await workspace.Git.GetOriginOwnerAsync(ct);
 			string viewer = "";
 			try
 			{
-				viewer = await workspace.Host.GetViewerLoginAsync();
+				viewer = await workspace.Host.GetViewerLoginAsync(ct);
 			}
 			catch (ToolFailedException)
 			{
 				// Without a login nothing can be attributed to the reader; the list is still
 				// worth showing, only without the "approved by you" badge.
 			}
-			// A pull request that asked the reader for a review comes first: it is the one
-			// piece of the list somebody is waiting on them for. Then what still needs a
-			// reader at all. A pull request someone has already approved or asked for changes
-			// on has had its review, one the reader approved themselves is done with them, and
-			// a draft is not asking for one yet - so all three sink, drafts furthest. The sort
-			// is stable, so within each group the order gh returned (most recently updated
-			// first) survives.
+			// The sort is stable, so within each priority group the host's order survives.
 			foreach (var pr in prs.Select(p => p with { ViewerLogin = viewer, OriginOwner = originOwner })
-				.OrderBy(p => p.ReviewRequestedFromMe ? -1
-					: p.IsDraft ? 3 : p.ApprovedByMe ? 2 : p.IsApproved || p.ChangesRequested ? 1 : 0))
+				.OrderBy(p => p.ListPriority))
 				rows.Add(pr);
 			State.Status = $"{prs.Count} open pull request(s)";
+			loaded = true;
 		}
 		catch (ToolFailedException ex)
 		{
@@ -110,9 +124,99 @@ public class PrListPaneViewModel : Tool
 		}
 		finally
 		{
-			Items.Replace(rows);
-			State.Loading = false;
+			if (!ct.IsCancellationRequested && version == loadVersion)
+			{
+				Items.ReplaceAll(rows);
+				State.Loading = false;
+			}
 		}
+		if (loaded)
+			LoadDeferredStatsAsync(version, statsCts.Token).HandleExceptions();
+	}
+
+	async Task LoadDeferredStatsAsync(int version, CancellationToken ct)
+	{
+		var rows = Items.ToList();
+		foreach (var pr in rows)
+			pr.BeginStatsLoading();
+		State.StatsLoading = rows.Count > 0;
+		var pending = rows.ToDictionary(pr => pr.Number);
+		var fetchedBaseBranches = new HashSet<string>(StringComparer.Ordinal);
+		try
+		{
+			while (pending.Count > 0)
+			{
+				ct.ThrowIfCancellationRequested();
+				if (version != loadVersion)
+					return;
+				PrSummary? pr = NextStatsRow(rows, pending, allowDeferred: false);
+				if (pr is null)
+				{
+					await statsPriorityChanged.WaitAsync(TimeSpan.FromMilliseconds(900), ct);
+					pr = NextStatsRow(rows, pending, allowDeferred: true);
+					if (pr is null)
+						continue;
+				}
+				try
+				{
+					var diff = await LoadDiffStatsAsync(pr, fetchedBaseBranches, ct);
+					pr.SetDiffStats(diff);
+				}
+				catch (Exception ex) when (ex is ToolFailedException or System.Text.Json.JsonException)
+				{
+					CliLog.WriteException("host", $"pull request #{pr.Number} line counts unavailable", ex);
+					pr.EndStatsLoading();
+				}
+				pending.Remove(pr.Number);
+			}
+		}
+		finally
+		{
+			if (version == loadVersion)
+				State.StatsLoading = false;
+		}
+	}
+
+	async Task<PrDiffStats> LoadDiffStatsAsync(PrSummary pr, HashSet<string> fetchedBaseBranches, CancellationToken ct)
+	{
+		if (fetchedBaseBranches.Add(pr.BaseRefName))
+			await workspace.Git.FetchBranchAsync(pr.BaseRefName, ct);
+		string target = await workspace.Git.RevParseAsync(await workspace.Git.RemoteBranchAsync(pr.BaseRefName, ct), ct);
+
+		string head = pr.HeadRefOid is { Length: > 0 } oid && await workspace.Git.HasCommitAsync(oid, ct)
+			? oid
+			: await workspace.Git.FetchPrHeadAsync(await workspace.Host.PrHeadRefspecAsync(pr.Number, ct), pr.Number, ct);
+
+		string mergeBase = await workspace.Git.GetMergeBaseAsync(target, head, ct);
+		var key = new DiffStatsKey(pr.Number, mergeBase, head);
+		lock (statsCacheGate)
+			if (statsCache.TryGetValue(key, out var cached))
+				return cached;
+
+		var stats = await workspace.Git.GetDiffStatsAsync(mergeBase, head, ct);
+		var result = new PrDiffStats(stats.Added, stats.Removed, stats.ChangedFiles);
+		lock (statsCacheGate)
+			statsCache[key] = result;
+		return result;
+	}
+
+	readonly record struct DiffStatsKey(int PrNumber, string MergeBase, string Head);
+
+	PrSummary? NextStatsRow(IReadOnlyList<PrSummary> rows, Dictionary<int, PrSummary> pending, bool allowDeferred)
+	{
+		foreach (var pr in rows)
+			if (pending.ContainsKey(pr.Number) && visibleStatsPriority.Contains(pr.Number))
+				return pr;
+		return allowDeferred ? rows.FirstOrDefault(pr => pending.ContainsKey(pr.Number)) : null;
+	}
+
+	public void PrioritizeStatsFor(IEnumerable<PrSummary> visibleRows)
+	{
+		visibleStatsPriority.Clear();
+		foreach (var pr in visibleRows)
+			visibleStatsPriority.Add(pr.Number);
+		if (statsPriorityChanged.CurrentCount == 0)
+			statsPriorityChanged.Release();
 	}
 
 	public void Open(PrSummary pr)

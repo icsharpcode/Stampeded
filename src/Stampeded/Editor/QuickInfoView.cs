@@ -4,6 +4,8 @@ using Avalonia.Media;
 
 using AvaloniaEdit.Highlighting;
 
+using Stampeded.Core.Semantics;
+
 namespace Stampeded.Editor;
 
 /// <summary>
@@ -20,6 +22,19 @@ static class QuickInfoView
 	/// <summary>Enough documentation to be worth reading, and not so much that the tooltip
 	/// covers the code it is about.</summary>
 	const int MaxDocumentationLines = 20;
+
+	/// <summary>
+	/// Some providers have a symbol even when their QuickInfo service has no documentation
+	/// response for that position. Keep hover useful in that case by showing the symbol's
+	/// display name rather than silently showing nothing.
+	/// </summary>
+	public static async Task<string?> TextAtAsync(
+		ISemanticProvider semantics, string relPath, int position, CancellationToken ct)
+	{
+		if (await semantics.GetQuickInfoAsync(relPath, position, ct) is { Length: > 0 } text)
+			return text;
+		return (await semantics.GetSymbolAtAsync(relPath, position, ct))?.Display;
+	}
 
 	public static Control For(string text, string relPath, FontFamily codeFont)
 	{

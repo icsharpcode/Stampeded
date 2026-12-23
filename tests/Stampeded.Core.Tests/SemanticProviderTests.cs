@@ -54,6 +54,34 @@ public class SemanticProviderTests
 		}
 	}
 
+	[Test]
+	public async Task QuickInfoIsAvailableForASymbolUse()
+	{
+		string dir = NewTempDir();
+		try
+		{
+			File.WriteAllText(Path.Combine(dir, "Greeter.cs"), """
+				public class Greeter
+				{
+					public string Greet() => "hi";
+
+					public string Twice() => Greet() + Greet();
+				}
+				""");
+			var provider = new RoslynWorkspaceService();
+			await provider.LoadAsync(dir, null, CancellationToken.None);
+
+			int position = (await provider.GetPositionAsync("Greeter.cs", 5, 27, CancellationToken.None))!.Value;
+			string? info = await provider.GetQuickInfoAsync("Greeter.cs", position, CancellationToken.None);
+
+			Assert.That(info, Is.Not.Null.And.Not.Empty, provider.LoadLog);
+		}
+		finally
+		{
+			Directory.Delete(dir, recursive: true);
+		}
+	}
+
 	static string NewTempDir()
 	{
 		string dir = Path.Combine(Path.GetTempPath(), "stampeded-semantics-" + Guid.NewGuid().ToString("N"));

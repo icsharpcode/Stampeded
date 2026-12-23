@@ -191,6 +191,7 @@ public class StartDocumentViewModel : Document
 	/// tooltips that name the host.</summary>
 	public string HostName => workspace.HostName;
 	bool openOverviewWhenReady;
+	bool prItemsRefreshQueued;
 	// Counts the opens started from here, so one that ends after a later one began can tell
 	// the overlay is no longer its to change.
 	int openAttempt;
@@ -215,6 +216,8 @@ public class StartDocumentViewModel : Document
 	// answers hold only for the default branch they were measured against, which is what
 	// mergeCheckedAgainst records.
 	readonly Dictionary<string, MergeState> mergeByBranchSha = [];
+	CancellationTokenSource? rebaseMergedCts;
+	CancellationTokenSource lifetimeCts = new();
 	string? mergeCheckedAgainst;
 	IReadOnlySet<string> mergedBranches = new HashSet<string>();
 	// Which checkout has each branch, so a row can offer to open it - and so the reader can
@@ -243,11 +246,7 @@ public class StartDocumentViewModel : Document
 		{
 			PrepareItems.Add(new PrepareItem(label));
 		}
-		PrList.Items.CollectionChanged += (_, _) => {
-			State.PrColumnHeader = $"Pull Requests ({PrList.Items.Count})";
-			FilterPrs();
-			AnnotateBranches();
-		};
+		PrList.Items.CollectionChanged += (_, _) => QueuePrItemsRefresh();
 		FilterRecents();
 		workspace.ReviewChanged += () => Dispatcher.UIThread.Post(UpdatePreparation);
 		workspace.SemanticsChanged += () => Dispatcher.UIThread.Post(UpdatePreparation);
@@ -280,25 +279,46 @@ public class StartDocumentViewModel : Document
 		// review here turns out to be; any other language pays its own load once.
 		Task.Run(() => Editor.SyntaxPainter.For("warm.cs")?.Paint("class C { void M() { } }").Count())
 			.HandleExceptions();
-		LoadStartPageAsync().HandleExceptions();
+		LoadStartPageAsync(lifetimeCts.Token).HandleExceptions();
+		PrList.LoadAsync(lifetimeCts.Token).HandleExceptions();
 	}
 
-	async Task LoadStartPageAsync()
+	public void Activate()
+	{
+		if (!lifetimeCts.IsCancellationRequested)
+			return;
+		lifetimeCts.Dispose();
+		lifetimeCts = new CancellationTokenSource();
+	}
+
+	public void CancelBackgroundWork()
+	{
+		if (!lifetimeCts.IsCancellationRequested)
+			lifetimeCts.Cancel();
+		rebaseMergedCts?.Cancel();
+		PrList.CancelBackgroundWork();
+	}
+
+	async Task LoadStartPageAsync(CancellationToken ct)
 	{
 		State.RefsLoading = true;
 		try
 		{
 			// What is local first: a clone whose remote cannot be told still has branches to
 			// list, and only the labels measured against the remote's default branch are lost.
-			rawBranches = await workspace.Git.ListBranchesAsync();
-			rawStashes = await workspace.Git.ListStashesAsync();
-			worktreeByBranch = (await workspace.Git.ListWorktreesAsync())
+			rawBranches = await workspace.Git.ListBranchesAsync(ct);
+			rawStashes = await workspace.Git.ListStashesAsync(ct);
+			worktreeByBranch = (await workspace.Git.ListWorktreesAsync(ct))
 				.Where(w => w.Branch is not null)
 				.ToDictionary(w => w.Branch!, w => w.Path, StringComparer.Ordinal);
-			defaultBranch = await workspace.GetDefaultBranchAsync();
-			defaultBase = await workspace.GetDefaultBaseAsync();
-			mergedBranches = await workspace.Git.ListMergedBranchesAsync(defaultBase);
-			aheadByBranch = await workspace.Git.GetAheadCountsAsync(defaultBase);
+			defaultBranch = await workspace.GetDefaultBranchAsync(ct);
+			defaultBase = await workspace.GetDefaultBaseAsync(ct);
+			mergedBranches = await workspace.Git.ListMergedBranchesAsync(defaultBase, ct);
+			aheadByBranch = await workspace.Git.GetAheadCountsAsync(defaultBase, ct);
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
 		}
 		catch (ToolFailedException ex)
 		{
@@ -308,12 +328,15 @@ public class StartDocumentViewModel : Document
 		}
 		finally
 		{
-			State.RefsLoading = false;
+			if (!ct.IsCancellationRequested)
+				State.RefsLoading = false;
 			// Both load paths ask, and both from the finally: the start page is exactly where a
 			// reader lands after a rebase stopped on conflicts, and reading the refs is what
 			// fails first in the clone that is in that state.
-			await RefreshInProgressAsync();
+			if (!ct.IsCancellationRequested)
+				await RefreshInProgressAsync(ct);
 		}
+		ct.ThrowIfCancellationRequested();
 		AnnotateBranches();
 	}
 
@@ -323,45 +346,60 @@ public class StartDocumentViewModel : Document
 	/// leaves the list it had, which is the same thing it does at startup.</summary>
 	public void Refresh()
 	{
+		Activate();
 		ReloadRefs();
-		PrList.LoadAsync().HandleExceptions();
+		PrList.LoadAsync(lifetimeCts.Token).HandleExceptions();
 	}
 
 	public void ReloadRefs() => ReloadRefsAsync().HandleExceptions();
 
+	public void ReloadPullRequests()
+	{
+		Activate();
+		PrList.LoadAsync(lifetimeCts.Token).HandleExceptions();
+	}
+
 	/// <summary>Re-reads branches and stashes after an operation changed them.</summary>
 	async Task ReloadRefsAsync()
 	{
+		Activate();
+		var ct = lifetimeCts.Token;
 		State.RefsLoading = true;
 		try
 		{
-			await ReloadRefsCoreAsync();
+			await ReloadRefsCoreAsync(ct);
 		}
 		finally
 		{
-			State.RefsLoading = false;
+			if (!ct.IsCancellationRequested)
+				State.RefsLoading = false;
 			// In the finally, not after the reload: reading the refs is what fails in a clone
 			// with no remote, and a half-finished operation is exactly the thing still worth
 			// reporting when the rest of the page could not be built.
-			await RefreshInProgressAsync();
+			if (!ct.IsCancellationRequested)
+				await RefreshInProgressAsync(ct);
 		}
 	}
 
-	async Task ReloadRefsCoreAsync()
+	async Task ReloadRefsCoreAsync(CancellationToken ct)
 	{
-		rawBranches = await workspace.Git.ListBranchesAsync();
-		rawStashes = await workspace.Git.ListStashesAsync();
+		rawBranches = await workspace.Git.ListBranchesAsync(ct);
+		rawStashes = await workspace.Git.ListStashesAsync(ct);
 		try
 		{
-			worktreeByBranch = (await workspace.Git.ListWorktreesAsync())
+			worktreeByBranch = (await workspace.Git.ListWorktreesAsync(ct))
 				.Where(w => w.Branch is not null)
 				.ToDictionary(w => w.Branch!, w => w.Path, StringComparer.Ordinal);
 			// Asked again rather than kept from the first load: a remote that could not be told
 			// then may have been configured since.
-			defaultBase = await workspace.GetDefaultBaseAsync();
-			mergedBranches = await workspace.Git.ListMergedBranchesAsync(defaultBase);
-			aheadByBranch = await workspace.Git.GetAheadCountsAsync(defaultBase);
+			defaultBase = await workspace.GetDefaultBaseAsync(ct);
+			mergedBranches = await workspace.Git.ListMergedBranchesAsync(defaultBase, ct);
+			aheadByBranch = await workspace.Git.GetAheadCountsAsync(defaultBase, ct);
 			State.RefsStatus = "";
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
 		}
 		catch (ToolFailedException ex)
 		{
@@ -369,6 +407,7 @@ public class StartDocumentViewModel : Document
 			// the whole list failing to reload, and the reason is shown above the list.
 			State.RefsStatus = ExternalTool.Explain(ex);
 		}
+		ct.ThrowIfCancellationRequested();
 		AnnotateBranches();
 	}
 
@@ -392,8 +431,25 @@ public class StartDocumentViewModel : Document
 		}
 	}
 
+	/// <summary>Coalesce list changes into one UI pass for the dependent filtering and branch
+	/// annotation.</summary>
+	void QueuePrItemsRefresh()
+	{
+		if (prItemsRefreshQueued)
+			return;
+		prItemsRefreshQueued = true;
+		Dispatcher.UIThread.Post(() => {
+			prItemsRefreshQueued = false;
+			State.PrColumnHeader = $"Pull Requests ({PrList.Items.Count})";
+			FilterPrs();
+			AnnotateBranches();
+		});
+	}
+
 	void AnnotateBranches()
 	{
+		if (lifetimeCts.IsCancellationRequested)
+			return;
 		// Both counts stay visible whichever list is showing: the pair of options is the
 		// column header, so it also reports what the other option holds.
 		State.BranchesLabel = $"Branches ({rawBranches.Count})";
@@ -447,23 +503,28 @@ public class StartDocumentViewModel : Document
 			if (WordFilter.Matches(State.BranchFilter, row.Info.Name, row.Info.Subject, row.PrTag))
 				Branches.Add(row);
 		}
-		RefreshSyncStatesAsync(prsByBranch).HandleExceptions();
-		RefreshRebaseMergedAsync().HandleExceptions();
+		var ct = lifetimeCts.Token;
+		RefreshSyncStatesAsync(prsByBranch, ct).HandleExceptions();
+		rebaseMergedCts?.Cancel();
+		var rebaseCts = rebaseMergedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		RefreshRebaseMergedAsync(Branches.ToList(), rebaseCts.Token).HandleExceptions();
 	}
 
 	/// <summary>
 	/// Asks the more expensive question only of the branches the cheap one did not answer:
 	/// whether a branch that is not an ancestor of the default branch nonetheless has all of
 	/// its commits there as equivalent patches, which is what a rebase merge produces. One
-	/// git call per branch, so it runs behind the list rather than delaying it, and the
-	/// answer is cached against the branch tip.
+	/// git call per visible branch, so it runs behind the list rather than delaying it, and the
+	/// answer is cached against the branch tip. It is cancelled when the list changes or when a
+	/// review starts, because then the start page is no longer what the reader is waiting on.
 	/// </summary>
-	async Task RefreshRebaseMergedAsync()
+	async Task RefreshRebaseMergedAsync(IReadOnlyList<BranchRow> visibleRows, CancellationToken ct)
 	{
+		using var logTask = CliLog.BeginTask("detect rebase-merged branches");
 		// The cached answers were measured against the default branch as it stood. When a
 		// fetch moves it - which is the moment a branch becomes rebase-merged - every one of
 		// them is about a history that no longer exists, so they all go.
-		string? baseSha = await workspace.Git.TryRevParseAsync(defaultBase);
+		string? baseSha = await workspace.Git.TryRevParseAsync(defaultBase, ct);
 		if (baseSha is null)
 			return;
 		if (!string.Equals(baseSha, mergeCheckedAgainst, StringComparison.Ordinal))
@@ -472,8 +533,10 @@ public class StartDocumentViewModel : Document
 			mergeCheckedAgainst = baseSha;
 		}
 		bool changed = false;
-		foreach (var branch in rawBranches.ToList())
+		foreach (var row in visibleRows)
 		{
+			ct.ThrowIfCancellationRequested();
+			var branch = row.Info;
 			if (mergedBranches.Contains(branch.Name)
 				|| string.Equals(branch.Name, defaultBranch, StringComparison.Ordinal)
 				|| mergeByBranchSha.ContainsKey(branch.Sha))
@@ -482,10 +545,14 @@ public class StartDocumentViewModel : Document
 			}
 			try
 			{
-				mergeByBranchSha[branch.Sha] = await workspace.Git.IsMergedByPatchAsync(branch.Name, defaultBase)
+				mergeByBranchSha[branch.Sha] = await workspace.Git.IsMergedByPatchAsync(branch.Name, defaultBase, ct)
 					? MergeState.RebaseMerged
 					: MergeState.Unknown;
 				changed = true;
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
 			}
 			catch (ToolFailedException)
 			{
@@ -499,11 +566,12 @@ public class StartDocumentViewModel : Document
 	/// <summary>Measures how far the branches that do not match their PR head have drifted.
 	/// Only those need a git call, and only once each: a branch whose head equals the PR's
 	/// is already known to be in sync.</summary>
-	async Task RefreshSyncStatesAsync(Dictionary<string, PrSummary> prsByBranch)
+	async Task RefreshSyncStatesAsync(Dictionary<string, PrSummary> prsByBranch, CancellationToken ct)
 	{
 		bool changed = false;
 		foreach (var branch in rawBranches)
 		{
+			ct.ThrowIfCancellationRequested();
 			if (!prsByBranch.TryGetValue(branch.Name, out var pr)
 				|| pr.HeadRefOid is not { Length: > 0 } oid
 				|| string.Equals(oid, branch.Sha, StringComparison.OrdinalIgnoreCase)
@@ -511,12 +579,13 @@ public class StartDocumentViewModel : Document
 			{
 				continue;
 			}
-			if (await workspace.Git.GetSyncStateAsync(branch.Sha, oid) is { } sync)
+			if (await workspace.Git.GetSyncStateAsync(branch.Sha, oid, ct) is { } sync)
 			{
 				syncByBranch[branch.Name] = sync;
 				changed = true;
 			}
 		}
+		ct.ThrowIfCancellationRequested();
 		if (changed)
 			AnnotateBranches();
 	}
@@ -565,6 +634,41 @@ public class StartDocumentViewModel : Document
 		}
 	}
 
+	/// <summary>Drops a stash entry after confirmation. Stash names shift after a drop, so the
+	/// list is re-read immediately before anything else can act on the old names.</summary>
+	public void DropStash(BranchRow row)
+	{
+		if (!row.IsStash)
+			return;
+		DropAsync().HandleExceptions();
+
+		async Task DropAsync()
+		{
+			string stash = row.Info.Name;
+			if (ReviewWorkspace.MainWindowOrNull() is { } owner)
+			{
+				bool drop = await new ConfirmWindow("Drop stash",
+					$"Drop {stash}?\n\n{row.Info.Subject}\n\nThis removes the stash entry from the stash list.",
+					"Drop stash").ShowDialog<bool>(owner);
+				if (!drop)
+				{
+					State.Status = $"Drop of {stash} cancelled; nothing was removed.";
+					return;
+				}
+			}
+			try
+			{
+				await workspace.Git.DropStashAsync(stash);
+				await ReloadRefsAsync();
+				State.Status = $"Dropped {stash}.";
+			}
+			catch (ToolFailedException ex)
+			{
+				State.Status = $"Drop of {stash} failed; nothing was removed: {ExternalTool.Explain(ex)}";
+			}
+		}
+	}
+
 	/// <summary>Rebases a local branch onto the default base, in a throwaway worktree unless
 	/// a checkout already has the branch. On conflict the branch is left untouched; on success
 	/// the pre-rebase SHA is reported so the old state can be recovered.</summary>
@@ -598,10 +702,12 @@ public class StartDocumentViewModel : Document
 				// Refused rather than attempted: something is already half-finished, and the
 				// banner below is the way out of it. Caught before the failure it is a kind of,
 				// because the two say different things to a reader.
+				CliLog.WriteException("action", $"rebase of {row.Info.Name} was refused", ex);
 				State.Status = ex.Message;
 			}
 			catch (ToolFailedException ex)
 			{
+				CliLog.WriteException("action", $"rebase of {row.Info.Name} failed", ex);
 				State.Status = $"Rebase of {row.Info.Name} failed, branch left unchanged: {ExternalTool.Explain(ex)}";
 			}
 			finally
@@ -632,7 +738,7 @@ public class StartDocumentViewModel : Document
 				await workspace.Git.FetchAsync();
 				syncByBranch.Clear();
 				await ReloadRefsAsync();
-				await PrList.LoadAsync();
+				await PrList.LoadAsync(lifetimeCts.Token);
 				State.Status = $"Fetched from {remote}.";
 			}
 			catch (ToolFailedException ex)
@@ -726,7 +832,7 @@ public class StartDocumentViewModel : Document
 				await workspace.Host.MarkReadyForReviewAsync(pr.Number);
 				CliLog.Write("action", $"marked #{pr.Number} ready for review");
 				State.Status = $"#{pr.Number} is ready for review.";
-				await PrList.LoadAsync();
+				await PrList.LoadAsync(lifetimeCts.Token);
 			}
 			catch (ToolFailedException ex)
 			{
@@ -785,11 +891,12 @@ public class StartDocumentViewModel : Document
 	}
 
 	/// <summary>Whether anything is half-finished, and which ways out of it are open.</summary>
-	public async Task RefreshInProgressAsync()
+	public async Task RefreshInProgressAsync(CancellationToken ct = default)
 	{
 		try
 		{
-			var pending = await workspace.Git.ListInProgressAsync();
+			var pending = await workspace.Git.ListInProgressAsync(ct);
+			ct.ThrowIfCancellationRequested();
 			State.InProgress = pending.Count switch {
 				0 => "",
 				1 => pending[0].Headline,
@@ -803,6 +910,10 @@ public class StartDocumentViewModel : Document
 			State.CanResolve = first?.CanResolve ?? false;
 			State.CanContinue = first?.CanContinue ?? false;
 			State.CanSkip = first?.CanSkip ?? false;
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
 		}
 		catch (ToolFailedException)
 		{
@@ -909,7 +1020,7 @@ public class StartDocumentViewModel : Document
 				// head GitHub reported when the list was read. A push is what moves that head,
 				// so the row would go on reporting the drift it just resolved until something
 				// else happened to re-read the list.
-				await PrList.LoadAsync();
+				await PrList.LoadAsync(lifetimeCts.Token);
 				State.Status = result.Outcome switch {
 					PushOutcome.Created => $"Pushed {branch} to {remote}, which did not have it before.",
 					PushOutcome.Pushed => $"Pushed {branch} to {remote} ({result.Sha[..9]}).",
@@ -955,12 +1066,44 @@ public class StartDocumentViewModel : Document
 			{
 				deletion = await workspace.Git.DeleteBranchAsync(branch);
 			}
+			catch (DirtyWorktreeException ex)
+			{
+				CliLog.WriteException("action", $"deleting {branch} stopped by a dirty worktree", ex);
+				if (ReviewWorkspace.MainWindowOrNull() is not { } owner)
+				{
+					State.Status = $"Delete of {branch} stopped: {ex.Message}";
+					return;
+				}
+				var choice = await new ConfirmWindow("Delete branch with dirty worktree",
+					$"The worktree for {branch} contains modified or untracked files:\n{ex.Path}\n\n"
+					+ "Delete the worktree and discard those files, or keep the worktree by committing "
+					+ "its current contents and switching it to detached HEAD before deleting the branch?",
+					"Keep worktree", DirtyWorktreeDisposition.KeepDetachedCommit,
+					"Delete worktree", DirtyWorktreeDisposition.Delete)
+					.ShowDialog<DirtyWorktreeDisposition?>(owner);
+				if (choice is null or DirtyWorktreeDisposition.Refuse)
+				{
+					State.Status = $"Delete of {branch} cancelled; nothing was removed.";
+					return;
+				}
+				try
+				{
+					deletion = await workspace.Git.DeleteBranchAsync(branch, choice.Value);
+				}
+				catch (ToolFailedException retryEx)
+				{
+					CliLog.WriteException("action", $"deleting {branch} failed on retry", retryEx);
+					State.Status = $"Delete of {branch} failed; the branch was not removed: {ExternalTool.Explain(retryEx)}";
+					return;
+				}
+			}
 			catch (ToolFailedException ex)
 			{
 				// Only the deletion itself is caught here. Reporting a failure for anything
 				// that goes wrong afterwards would claim the branch is still there when it
 				// is not - and a worktree with uncommitted work lands in this branch too,
 				// which is the case where being told nothing happened matters most.
+				CliLog.WriteException("action", $"deleting {branch} failed", ex);
 				State.Status = $"Delete of {branch} failed, nothing was removed: {ex.Message}";
 				return;
 			}
@@ -968,6 +1111,9 @@ public class StartDocumentViewModel : Document
 			await ReloadRefsAsync();
 			State.Status = $"Deleted {branch}, which was {row.MergeText}"
 				+ (deletion.RemovedWorktree is { } path ? $", and its worktree {path}" : "")
+				+ (deletion.KeptWorktree is { } kept && deletion.DetachedCommit is { } commit
+					? $", and kept its worktree {kept} at detached commit {commit[..9]}"
+					: "")
 				+ $" (restore with: git branch {branch} {deletion.Sha[..9]}).";
 		}
 	}
@@ -1011,6 +1157,7 @@ public class StartDocumentViewModel : Document
 
 	void BeginPreparation()
 	{
+		CancelBackgroundWork();
 		openOverviewWhenReady = true;
 		State.PrepareError = "";
 		State.IsPreparing = true;
@@ -1040,13 +1187,17 @@ public class StartDocumentViewModel : Document
 				// Cancelled by a later open, whose overlay this now is, or by the workspace
 				// going away. Only in the second case is there an overlay left to take down.
 				if (attempt == openAttempt)
+				{
+					Activate();
 					State.IsPreparing = false;
+				}
 			}
 			catch (Exception ex)
 			{
-				CliLog.Write("error", $"open of {what} failed: {ex.Message}");
+				CliLog.WriteException("error", $"open of {what} failed", ex);
 				if (attempt != openAttempt)
 					return;
+				Activate();
 				openOverviewWhenReady = false;
 				string reason = ex is ToolFailedException failure ? ExternalTool.Explain(failure) : ex.Message;
 				State.PrepareError = $"Could not open {what}: {reason}";

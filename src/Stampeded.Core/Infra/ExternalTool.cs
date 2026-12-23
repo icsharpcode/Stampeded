@@ -6,21 +6,34 @@ namespace Stampeded.Core.Infra;
 public class ToolFailedException : Exception
 {
 	public ToolFailedException(string tool, int exitCode, string stdErr)
-		: this(tool, exitCode, stdErr, $"{tool} exited with code {exitCode}: {stdErr.Trim()}")
+		: this(tool, exitCode, stdErr, "", $"{tool} exited with code {exitCode}: {stdErr.Trim()}")
 	{
 	}
 
-	protected ToolFailedException(string tool, int exitCode, string stdErr, string message)
+	public ToolFailedException(string tool, int exitCode, string stdErr, string stdOut)
+		: this(tool, exitCode, stdErr, stdOut,
+			$"{tool} exited with code {exitCode}: {(stdErr.Trim().Length > 0 ? stdErr : stdOut).Trim()}")
+	{
+	}
+
+	protected ToolFailedException(string tool, int exitCode, string stdErr, string stdOut, string message)
 		: base(message)
 	{
 		Tool = tool;
 		ExitCode = exitCode;
 		StdErr = stdErr;
+		StdOut = stdOut;
 	}
 
 	public string Tool { get; }
 	public int ExitCode { get; }
 	public string StdErr { get; }
+	public string StdOut { get; }
+
+	/// <summary>What the reader can do about the failure, when whoever ran the command knows
+	/// something its output does not say. <see cref="ExternalTool.Explain"/> puts it after
+	/// the reason, so it reaches every status line the failure does.</summary>
+	public string? Advice { get; init; }
 }
 
 /// <summary>
@@ -33,7 +46,7 @@ public class ToolFailedException : Exception
 /// in it, did. A caller that wants to tell them apart still can, by catching this first.
 /// </summary>
 public sealed class RefusedException(string message)
-	: ToolFailedException("stampeded", Refused, message, message)
+	: ToolFailedException("stampeded", Refused, message, "", message)
 {
 	/// <summary>The exit code a refusal reports. No process ran, so it is not one of anyone's:
 	/// -1 already means "the tool never started", and this is "the tool was never asked".</summary>
@@ -60,7 +73,8 @@ public static class ExternalTool
 	/// non-zero exit; returns stdout. Cancellation kills the process tree (CliWrap).</summary>
 	public static async Task<string> RunAsync(
 		string exe, IReadOnlyList<string> args, string workingDir, CancellationToken ct = default,
-		IReadOnlyDictionary<string, string>? env = null, IReadOnlyList<int>? okExitCodes = null)
+		IReadOnlyDictionary<string, string>? env = null, IReadOnlyList<int>? okExitCodes = null,
+		bool logCommand = true)
 	{
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		CliWrap.Buffered.BufferedCommandResult result;
@@ -96,10 +110,11 @@ public static class ExternalTool
 		if (argsText.Length > 160)
 			argsText = argsText[..160] + "...";
 		bool failed = result.ExitCode != 0 && okExitCodes?.Contains(result.ExitCode) != true;
-		CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode} ({watch.ElapsedMilliseconds} ms)"
-			+ (failed ? ": " + FailureReason(result.StandardError, result.StandardOutput) : ""));
+		if (logCommand)
+			CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode} ({watch.ElapsedMilliseconds} ms)"
+				+ (failed ? ": " + FailureReason(result.StandardError, result.StandardOutput) : ""));
 		if (failed)
-			throw new ToolFailedException(exe, result.ExitCode, result.StandardError);
+			throw new ToolFailedException(exe, result.ExitCode, result.StandardError, result.StandardOutput);
 		return result.StandardOutput;
 	}
 
@@ -111,8 +126,9 @@ public static class ExternalTool
 	/// </summary>
 	public static string Explain(ToolFailedException failure)
 	{
-		string reason = FailureReason(failure.StdErr, "");
-		return reason == "no output" ? failure.Message : reason;
+		string reason = FailureReason(failure.StdErr, failure.StdOut);
+		string text = reason == "no output" ? failure.Message : reason;
+		return failure.Advice is null ? text : $"{text} - {failure.Advice}";
 	}
 
 	/// <summary>

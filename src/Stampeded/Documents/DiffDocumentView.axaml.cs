@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -10,6 +11,8 @@ using AvaloniaEdit.Folding;
 using AvaloniaEdit.Highlighting;
 using AvaloniaEdit.Rendering;
 using AvaloniaEdit.Search;
+
+using System.Text;
 
 using Stampeded.Core.Diff;
 using Stampeded.Core.Roslyn;
@@ -591,14 +594,153 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 
 	void OnCtxNextUncovered(object? s, RoutedEventArgs e) => JumpToNextUncovered();
 
+	void OnCtxFirstCommit(object? s, RoutedEventArgs e)
+		=> App.Workspace?.Scopes.FirstCommitAsync().HandleExceptions();
+
 	void OnCtxNextCommit(object? s, RoutedEventArgs e)
 		=> App.Workspace?.Scopes.StepCommitAsync(1).HandleExceptions();
 
 	void OnCtxPrevCommit(object? s, RoutedEventArgs e)
 		=> App.Workspace?.Scopes.StepCommitAsync(-1).HandleExceptions();
 
+	void OnCtxLastCommit(object? s, RoutedEventArgs e)
+		=> App.Workspace?.Scopes.LastCommitAsync().HandleExceptions();
+
 	void OnCtxHistoryOfSelection(object? s, RoutedEventArgs e) => HistoryOfSelectionCommand();
-	void OnCtxCopy(object? s, RoutedEventArgs e) => Editor.Copy();
+	void OnCtxCopy(object? s, RoutedEventArgs e)
+	{
+		if (!CopySelectionAsGitDiff(requireFullLines: true))
+			Editor.Copy();
+	}
+
+	bool CopySelectionAsGitDiff(bool requireFullLines = false)
+	{
+		if (!CanCopySelectionAsGitDiff())
+			return false;
+		var selected = SelectedDocumentLineRange(ignoreEmptyBoundaryLines: requireFullLines);
+		if (selected is not { } range)
+			return false;
+		if (requireFullLines && !SelectionCoversFullLines(range.FirstLine, range.LastLine))
+			return false;
+		if (viewModel is null || model is null)
+			return false;
+		string patch = BuildGitDiffForSelection(viewModel.File, model, range.FirstLine, range.LastLine);
+		if (patch.Length > 0)
+		{
+			TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(patch).HandleExceptions();
+			return true;
+		}
+		return false;
+	}
+
+	bool CanCopySelectionAsGitDiff()
+		=> viewModel is { IsPatch: false, IsSourceView: false }
+			&& model is not null
+			&& !Editor.TextArea.Selection.IsEmpty;
+
+	(int FirstLine, int LastLine)? SelectedDocumentLineRange(bool ignoreEmptyBoundaryLines = false)
+	{
+		int start = Editor.SelectionStart;
+		int end = start + Editor.SelectionLength;
+		if (end <= start || Editor.Document is null)
+			return null;
+		int lastOffset = Math.Min(end, Editor.Document.TextLength) - 1;
+		if (lastOffset < 0)
+			return null;
+		var firstLine = Editor.Document.GetLineByOffset(start);
+		var lastLine = Editor.Document.GetLineByOffset(lastOffset);
+		if (ignoreEmptyBoundaryLines)
+		{
+			while (firstLine.LineNumber < lastLine.LineNumber && firstLine.Length == 0)
+				firstLine = firstLine.NextLine;
+			while (lastLine.LineNumber > firstLine.LineNumber && lastLine.Length == 0)
+				lastLine = lastLine.PreviousLine;
+		}
+		return (firstLine.LineNumber, lastLine.LineNumber);
+	}
+
+	bool SelectionCoversFullLines(int firstLineNumber, int lastLineNumber)
+	{
+		int start = Editor.SelectionStart;
+		int end = start + Editor.SelectionLength;
+		if (end <= start || Editor.Document is null)
+			return false;
+		var firstLine = Editor.Document.GetLineByNumber(firstLineNumber);
+		var lastLine = Editor.Document.GetLineByNumber(lastLineNumber);
+		// A selection ending at the last character still contains the complete line; requiring
+		// its newline would make keyboard and word-based line selections copy as plain text.
+		int afterLastLine = lastLine.Offset + lastLine.Length;
+		return start <= firstLine.Offset
+			&& end >= afterLastLine;
+	}
+
+	static string BuildGitDiffForSelection(FileDiff file, DiffDocumentModel m, int firstLine, int lastLine)
+	{
+		var sourceLines = m.Text.Split('\n');
+		int firstIndex = Math.Max(0, firstLine - 1);
+		int lastIndex = Math.Min(Math.Min(lastLine, m.Tags.Count), sourceLines.Length) - 1;
+		if (lastIndex < firstIndex)
+			return "";
+
+		var rows = new List<(DiffLineTag Tag, string Text)>();
+		for (int i = firstIndex; i <= lastIndex; i++)
+		{
+			var tag = m.Tags[i];
+			if (tag.Kind is DiffLineKind.Added or DiffLineKind.Removed or DiffLineKind.Context)
+				rows.Add((tag, sourceLines[i]));
+		}
+		if (rows.Count == 0)
+			return "";
+
+		int oldLength = rows.Count(r => r.Tag.OldLine > 0);
+		int newLength = rows.Count(r => r.Tag.NewLine > 0);
+		int oldStart = oldLength > 0
+			? rows.First(r => r.Tag.OldLine > 0).Tag.OldLine
+			: PreviousLine(m.Tags, firstIndex, oldSide: true);
+		int newStart = newLength > 0
+			? rows.First(r => r.Tag.NewLine > 0).Tag.NewLine
+			: PreviousLine(m.Tags, firstIndex, oldSide: false);
+
+		var text = new StringBuilder();
+		text.Append("diff --git ").Append(GitPath('a', file.OldPath)).Append(' ')
+			.Append(GitPath('b', file.NewPath)).Append('\n');
+		if (file.Kind == FileChangeKind.Renamed)
+		{
+			text.Append("rename from ").Append(file.OldPath).Append('\n');
+			text.Append("rename to ").Append(file.NewPath).Append('\n');
+		}
+		text.Append("--- ").Append(file.Kind == FileChangeKind.Added ? "/dev/null" : GitPath('a', file.OldPath)).Append('\n');
+		text.Append("+++ ").Append(file.Kind == FileChangeKind.Deleted ? "/dev/null" : GitPath('b', file.NewPath)).Append('\n');
+		text.Append("@@ -").Append(FormatRange(oldStart, oldLength))
+			.Append(" +").Append(FormatRange(newStart, newLength)).Append(" @@\n");
+
+		foreach (var (tag, line) in rows)
+		{
+			char prefix = tag.Kind switch {
+				DiffLineKind.Added => '+',
+				DiffLineKind.Removed => '-',
+				_ => ' ',
+			};
+			text.Append(prefix).Append(line).Append('\n');
+		}
+		return text.ToString();
+	}
+
+	static int PreviousLine(IReadOnlyList<DiffLineTag> tags, int firstIndex, bool oldSide)
+	{
+		for (int i = firstIndex - 1; i >= 0; i--)
+		{
+			int line = oldSide ? tags[i].OldLine : tags[i].NewLine;
+			if (line > 0)
+				return line;
+		}
+		return 0;
+	}
+
+	static string FormatRange(int start, int length)
+		=> length == 1 ? start.ToString() : $"{start},{length}";
+
+	static string GitPath(char side, string path) => $"{side}/{path}";
 
 	void OnCtxCallGraph(object? s, RoutedEventArgs e) => ShowCallGraphCommand();
 
@@ -622,6 +764,11 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		// commands act on the symbol that was clicked, matching IDE behavior.
 		if (!e.GetCurrentPoint(Editor).Properties.IsRightButtonPressed)
 			return;
+		if (!Editor.TextArea.Selection.IsEmpty)
+		{
+			e.Handled = true;
+			return;
+		}
 		var position = Editor.GetPositionFromPoint(e.GetPosition(Editor));
 		if (position is null)
 			return;
@@ -965,6 +1112,12 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		// leave every keystroke aimed at a text box alone.
 		if (e.Source is Avalonia.Visual source && source.FindAncestorOfType<TextBox>(includeSelf: true) is not null)
 			return;
+		if (e.Key == Key.C && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+		{
+			if (CopySelectionAsGitDiff(requireFullLines: true))
+				e.Handled = true;
+			return;
+		}
 		// Escape is this layout's own: it clears the markers only it draws, and it is not a
 		// review gesture - anything else listening for it should still hear it.
 		if (e is { Key: Key.Escape, KeyModifiers: KeyModifiers.None })
@@ -1250,7 +1403,8 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			HoverLog($"hover: {relPath}:{blobLine} is not a line the compilation has");
 			return;
 		}
-		string? text = await sem.GetQuickInfoAsync(relPath, pos.Value, CancellationToken.None);
+		string? text = await Stampeded.Editor.QuickInfoView.TextAtAsync(
+			sem, relPath, pos.Value, CancellationToken.None);
 		if (string.IsNullOrEmpty(text))
 		{
 			HoverLog($"hover: nothing to say about {relPath}:{blobLine},{position.Value.Column}");

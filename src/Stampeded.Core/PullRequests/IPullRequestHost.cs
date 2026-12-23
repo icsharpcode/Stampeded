@@ -63,3 +63,5 @@ public interface IPullRequestHost
 	/// <summary>Tells that drainer there is something to do. Does nothing where there is none.</summary>
 	Task DispatchMergeQueueAsync(CancellationToken ct = default);
 }
+
+public sealed record PrDiffStats(int Additions, int Deletions, int ChangedFiles);

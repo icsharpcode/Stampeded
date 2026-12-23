@@ -20,6 +20,11 @@ public enum PullOutcome
 
 public sealed record PullResult(PullOutcome Outcome, string Sha);
 
+/// <summary>The synthetic tree for a rebase-diff replay, with any conflict paths resolved
+/// in favor of the new base.</summary>
+public sealed record ReplayTreeResult(
+	string? Tree, IReadOnlyList<string> ConflictedPaths, bool ResolvedConflictsUsingOnto);
+
 /// <summary>What pushing a branch to origin did, or would have to do.</summary>
 public enum PushOutcome
 {
@@ -36,7 +41,21 @@ public sealed record PushResult(PushOutcome Outcome, string Sha);
 
 /// <summary>A deleted branch: the commit it pointed at, and the worktree that went with it
 /// when one held the branch.</summary>
-public sealed record BranchDeletion(string Sha, string? RemovedWorktree);
+public sealed record BranchDeletion(string Sha, string? RemovedWorktree, string? KeptWorktree = null, string? DetachedCommit = null);
+
+public enum DirtyWorktreeDisposition
+{
+	Refuse,
+	Delete,
+	KeepDetachedCommit,
+}
+
+/// <summary>A worktree could not be removed because it contains work git would discard.</summary>
+public sealed class DirtyWorktreeException(string path, string message)
+	: ToolFailedException("git", RefusedException.Refused, message, "", message)
+{
+	public string Path { get; } = path;
+}
 
 public enum RebaseOutcome
 {
@@ -156,6 +175,9 @@ public sealed record InProgressOperation(
 /// </summary>
 public sealed class GitService(string repoPath)
 {
+	/// <summary>Whether textual diffs omit changes consisting only of whitespace.</summary>
+	public bool IgnoreWhitespace { get; set; }
+
 	public string RepoPath => repoPath;
 
 	Task<string> RunAsync(CancellationToken ct, params string[] args)
@@ -245,10 +267,23 @@ public sealed class GitService(string repoPath)
 	}
 
 	public async Task<string> GetMergeBaseAsync(string a, string b, CancellationToken ct = default)
-		=> (await RunAsync(ct, "merge-base", a, b)).Trim();
+	{
+		RefuseEmptyRevision(a, "merge-base");
+		RefuseEmptyRevision(b, "merge-base");
+		return (await RunAsync(ct, "merge-base", a, b)).Trim();
+	}
 
 	public async Task<string> RevParseAsync(string reference, CancellationToken ct = default)
-		=> (await RunAsync(ct, "rev-parse", "--verify", reference)).Trim();
+	{
+		RefuseEmptyRevision(reference, "rev-parse");
+		return (await RunAsync(ct, "rev-parse", "--verify", reference)).Trim();
+	}
+
+	static void RefuseEmptyRevision(string reference, string operation)
+	{
+		if (string.IsNullOrWhiteSpace(reference) || reference.EndsWith("/", StringComparison.Ordinal))
+			throw new RefusedException($"git {operation} needs a revision, but Stampeded was handed an empty one.");
+	}
 
 	/// <summary>The commit a ref names, or null when there is no such ref.</summary>
 	public async Task<string?> TryRevParseAsync(string reference, CancellationToken ct = default)
@@ -257,7 +292,7 @@ public sealed class GitService(string repoPath)
 		{
 			return await RevParseAsync(reference, ct);
 		}
-		catch (ToolFailedException)
+		catch (Exception ex) when (ex is ToolFailedException or RefusedException)
 		{
 			return null;
 		}
@@ -284,22 +319,175 @@ public sealed class GitService(string repoPath)
 	/// work was written against, for the case where the branch was rebased onto somewhere
 	/// else entirely and git's own merge base would be further back than the work.
 	///
-	/// Null when the replay conflicts: merge-tree still prints a tree then, but one with
-	/// conflict markers in it, and there is no honest way to show that as the author's code.
-	/// Any other failure is the caller's to report.
+	/// Conflicted hunks are resolved in favor of <paramref name="onto"/>. Non-conflicting
+	/// hunks from the previous pass are retained; this lets the diff show the author's
+	/// resolution and later edits without treating incoming base changes as new work.
 	/// </summary>
-	public async Task<string?> ReplayTreeAsync(string onto, string head, string? mergeBase, CancellationToken ct = default)
+	public async Task<ReplayTreeResult> ReplayTreeAsync(
+		string onto, string head, string? mergeBase, CancellationToken ct = default)
 	{
 		string[] args = mergeBase is null
 			? ["merge-tree", "--write-tree", onto, head]
 			: ["merge-tree", "--write-tree", $"--merge-base={mergeBase}", onto, head];
 		try
 		{
-			return (await RunAsync(ct, args)).Trim();
+			return new ReplayTreeResult((await RunAsync(ct, args)).Trim(), [], false);
 		}
-		catch (ToolFailedException ex) when (ex.ExitCode == 1)
+		catch (ToolFailedException ex)
 		{
-			return null;
+			LogReplayFailure(onto, head, mergeBase, ex);
+			if (ex.ExitCode == 1)
+				return await ResolveReplayConflictsOntoAsync(onto, ex.StdOut, ct);
+			throw;
+		}
+	}
+
+	async Task<ReplayTreeResult> ResolveReplayConflictsOntoAsync(string onto, string mergeTreeOutput, CancellationToken ct)
+	{
+		string mergedTree = mergeTreeOutput.ReplaceLineEndings("\n").Split('\n')[0].Trim();
+		var conflicts = ParseMergeTreeConflicts(mergeTreeOutput);
+		if (mergedTree.Length == 0 || conflicts.Count == 0)
+		{
+			CliLog.Write("git", "rebase-diff could not resolve conflicts: merge-tree returned no conflict stages");
+			return new ReplayTreeResult(null, [], false);
+		}
+
+		string tempRoot = Path.Combine(Path.GetTempPath(), $"stampeded-replay-{Guid.NewGuid():N}");
+		string indexPath = Path.Combine(tempRoot, "index");
+		Directory.CreateDirectory(tempRoot);
+		try
+		{
+			await RunWithIndexAsync(indexPath, ct, "read-tree", mergedTree);
+			foreach (var (path, stages) in conflicts)
+			{
+				if (!stages.TryGetValue(2, out var ontoStage))
+				{
+					// The new base deleted this path. Keep that deletion in the replay tree.
+					await RunWithIndexAsync(indexPath, ct,
+						"--literal-pathspecs", "update-index", "--force-remove", "--", path);
+					CliLog.Write("git", $"rebase-diff resolved {path}: kept deletion from new base");
+					continue;
+				}
+
+				string objectId = ontoStage.ObjectId;
+				if (stages.TryGetValue(1, out var baseStage)
+					&& stages.TryGetValue(3, out var previousStage)
+					&& IsRegularFile(ontoStage.Mode)
+					&& IsRegularFile(baseStage.Mode)
+					&& IsRegularFile(previousStage.Mode))
+				{
+					try
+					{
+						objectId = await ResolveTextConflictUsingOntoAsync(
+							tempRoot, ontoStage.ObjectId, baseStage.ObjectId, previousStage.ObjectId, ct);
+					}
+					catch (ToolFailedException ex)
+					{
+						// Binary or otherwise unmergeable content: choosing the new-base blob
+						// is still a safe, deterministic resolution.
+						CliLog.Write("git", $"rebase-diff kept new-base version of {path}: {ExternalTool.Explain(ex)}");
+					}
+				}
+				await RunWithIndexAsync(indexPath, ct,
+					"--literal-pathspecs", "update-index", "--add", "--cacheinfo",
+					ontoStage.Mode, objectId, path);
+				CliLog.Write("git", $"rebase-diff resolved {path}: favored new-base hunks");
+			}
+			string tree = (await RunWithIndexAsync(indexPath, ct, "write-tree")).Trim();
+			CliLog.Write("git", $"rebase-diff resolved {conflicts.Count} conflict path(s) using the new base");
+			return new ReplayTreeResult(tree, [.. conflicts.Keys], true);
+		}
+		catch (ToolFailedException ex)
+		{
+			CliLog.Write("git", $"rebase-diff conflict resolution failed: {ExternalTool.Explain(ex)}");
+			return new ReplayTreeResult(null, [.. conflicts.Keys], false);
+		}
+		finally
+		{
+			try
+			{
+				Directory.Delete(tempRoot, recursive: true);
+			}
+			catch (IOException)
+			{
+				// Temporary index cleanup is housekeeping; the replay result is already known.
+			}
+			catch (UnauthorizedAccessException)
+			{
+			}
+		}
+	}
+
+	async Task<string> ResolveTextConflictUsingOntoAsync(
+		string tempRoot, string ontoBlob, string baseBlob, string previousBlob, CancellationToken ct)
+	{
+		string ontoFile = Path.Combine(tempRoot, "onto");
+		string baseFile = Path.Combine(tempRoot, "base");
+		string previousFile = Path.Combine(tempRoot, "previous");
+		string resultFile = Path.Combine(tempRoot, "resolved");
+		await File.WriteAllTextAsync(ontoFile, await RunAsync(ct, "cat-file", "blob", ontoBlob), ct);
+		await File.WriteAllTextAsync(baseFile, await RunAsync(ct, "cat-file", "blob", baseBlob), ct);
+		await File.WriteAllTextAsync(previousFile, await RunAsync(ct, "cat-file", "blob", previousBlob), ct);
+		string ontoText = await File.ReadAllTextAsync(ontoFile, ct);
+		string baseText = await File.ReadAllTextAsync(baseFile, ct);
+		string previousText = await File.ReadAllTextAsync(previousFile, ct);
+		if (ontoText.Contains('\0') || baseText.Contains('\0') || previousText.Contains('\0'))
+			throw new ToolFailedException("git", 1, "binary conflict; using the new-base version");
+		string resolved = await RunAsync(ct, "merge-file", "--ours", "--stdout",
+			ontoFile, baseFile, previousFile);
+		await File.WriteAllTextAsync(resultFile, resolved, ct);
+		return (await RunAsync(ct, "hash-object", "-w", resultFile)).Trim();
+	}
+
+	async Task<string> RunWithIndexAsync(string indexPath, CancellationToken ct, params string[] args)
+		=> await ExternalTool.RunAsync("git", args, repoPath, ct,
+			env: new Dictionary<string, string> { ["GIT_INDEX_FILE"] = indexPath });
+
+	static bool IsRegularFile(string mode) => mode is "100644" or "100755";
+
+	static Dictionary<string, Dictionary<int, MergeStage>> ParseMergeTreeConflicts(string output)
+	{
+		var conflicts = new Dictionary<string, Dictionary<int, MergeStage>>(StringComparer.Ordinal);
+		foreach (string line in output.ReplaceLineEndings("\n").Split('\n'))
+		{
+			int tab = line.IndexOf('\t');
+			if (tab < 0)
+				continue;
+			string[] fields = line[..tab].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+			if (fields.Length != 3 || !int.TryParse(fields[2], out int stage) || stage is < 1 or > 3)
+				continue;
+			string path = line[(tab + 1)..];
+			if (!conflicts.TryGetValue(path, out var stages))
+				conflicts[path] = stages = [];
+			stages[stage] = new MergeStage(fields[0], fields[1]);
+		}
+		return conflicts;
+	}
+
+	readonly record struct MergeStage(string Mode, string ObjectId);
+
+	static void LogReplayFailure(string onto, string head, string? mergeBase, ToolFailedException failure)
+	{
+		CliLog.Write("git", $"rebase-diff replay failed (exit {failure.ExitCode}): "
+			+ $"onto={onto}, previous-head={head}, "
+			+ $"merge-base={(mergeBase is null ? "Git-inferred" : mergeBase)}");
+		LogOutput("stdout", failure.StdOut);
+		LogOutput("stderr", failure.StdErr);
+
+		static void LogOutput(string stream, string output)
+		{
+			if (string.IsNullOrWhiteSpace(output))
+				return;
+			const int maxLoggedChars = 24_000;
+			string normalized = output.ReplaceLineEndings("\n");
+			bool truncated = normalized.Length > maxLoggedChars;
+			if (truncated)
+				normalized = normalized[..maxLoggedChars];
+			foreach (string line in normalized.Split('\n'))
+				if (line.Length > 0)
+					CliLog.Write("git", $"merge-tree {stream}: {line}");
+			if (truncated)
+				CliLog.Write("git", $"merge-tree {stream}: [output truncated after {maxLoggedChars} characters]");
 		}
 	}
 
@@ -328,15 +516,35 @@ public sealed class GitService(string repoPath)
 	/// Azure DevOps does not and the source branch is fetched instead.</summary>
 	public async Task<string> FetchPrHeadAsync(string refspec, int number, CancellationToken ct = default)
 	{
+		if (string.IsNullOrWhiteSpace(refspec))
+			throw new RefusedException($"Cannot fetch pull request {number}: the host did not name a source branch.");
 		await RunAsync(ct, "fetch", await GetRemoteAsync(ct), refspec);
 		return (await RunAsync(ct, "rev-parse", $"refs/stampeded/pr/{number}")).Trim();
 	}
 
+	/// <summary>Fetches a historical pull-request revision into a private review ref.</summary>
+	public async Task<string> FetchCommitAsync(string commit, string destination, CancellationToken ct = default)
+	{
+		if (string.IsNullOrWhiteSpace(commit))
+			throw new RefusedException("Cannot fetch an unnamed review commit.");
+		await RunAsync(ct, "fetch", await GetRemoteAsync(ct), $"+{commit}:{destination}");
+		return (await RunAsync(ct, "rev-parse", destination)).Trim();
+	}
+
 	public async Task FetchBranchAsync(string branch, CancellationToken ct = default)
-		=> await RunAsync(ct, "fetch", await GetRemoteAsync(ct), branch);
+	{
+		if (string.IsNullOrWhiteSpace(branch))
+			throw new RefusedException("Cannot fetch the target branch: the host did not name one.");
+		await RunAsync(ct, "fetch", await GetRemoteAsync(ct), branch);
+	}
 
 	public async Task<IReadOnlyList<FileDiff>> DiffAsync(string baseRev, string headRev, CancellationToken ct = default)
-		=> GitDiffParser.Parse(await RunAsync(ct, "diff", "-U3", "--find-renames", baseRev, headRev));
+		=> GitDiffParser.Parse(await RunAsync(ct, DiffArguments(baseRev, headRev)));
+
+	string[] DiffArguments(params string[] revisions)
+		=> ["diff", "-U3", "--find-renames",
+			.. (IgnoreWhitespace ? new[] { "--ignore-all-space" } : Array.Empty<string>()),
+			.. revisions];
 
 	/// <summary>The checkouts of this repository - the main one and any linked worktrees -
 	/// with the branch each has checked out (null when detached).</summary>
@@ -362,6 +570,23 @@ public sealed class GitService(string repoPath)
 		if (path is not null)
 			checkouts.Add(new WorktreeCheckout(path, branch));
 		return checkouts;
+	}
+
+	/// <summary>
+	/// Whether a checkout's files are older than the branch it has checked out. A branch can
+	/// be in two checkouts ("git checkout --ignore-other-worktrees"), and a commit made in one
+	/// moves the branch under the other: its files stay where they were, and git reports the
+	/// whole distance to the new tip as changes waiting to be committed there. Those are not
+	/// uncommitted work, they are commits the checkout has not received. The checkout's own
+	/// HEAD log tells the two apart: it ends at the commit this checkout last moved to.
+	/// </summary>
+	public async Task<bool> IsBehindBranchAsync(string worktreePath, CancellationToken ct = default)
+	{
+		string lastMovedTo = (await ExternalTool.RunAsync(
+			"git", ["log", "--walk-reflogs", "-1", "--format=%H", "HEAD"], worktreePath, ct)).Trim();
+		// A checkout that keeps no HEAD log cannot say, and is read as uncommitted work.
+		return lastMovedTo.Length > 0
+			&& lastMovedTo != (await ExternalTool.RunAsync("git", ["rev-parse", "HEAD"], worktreePath, ct)).Trim();
 	}
 
 	/// <summary>Whether a checkout has changes that are not committed - staged or unstaged.
@@ -391,7 +616,7 @@ public sealed class GitService(string repoPath)
 		string worktreePath, string baseRev, CancellationToken ct = default)
 	{
 		var files = GitDiffParser.Parse(await ExternalTool.RunAsync(
-			"git", ["diff", "-U3", "--find-renames", baseRev], worktreePath, ct)).ToList();
+			"git", [.. DiffArguments(baseRev)], worktreePath, ct)).ToList();
 		return [.. files.OrderBy(f => f.Path, StringComparer.Ordinal)];
 	}
 
@@ -436,6 +661,11 @@ public sealed class GitService(string repoPath)
 		string baseRev, string headRev, CancellationToken ct = default)
 		=> GitLogParser.ParseShortStat(
 			await RunAsync(ct, "log", "--format=%H", "--shortstat", $"{baseRev}..{headRev}"));
+
+	public async Task<(int ChangedFiles, int Added, int Removed)> GetDiffStatsAsync(
+		string baseRev, string headRev, CancellationToken ct = default)
+		=> GitLogParser.ParseDiffShortStat(
+			await RunAsync(ct, "diff", "--shortstat", "--find-renames", baseRev, headRev));
 
 	/// <summary>How many commits touched each file in the recent past - the repository's hot
 	/// spots. <paramref name="since"/> is a git date expression such as "1.year".</summary>
@@ -568,17 +798,50 @@ public sealed class GitService(string repoPath)
 	/// rebase merge at all. The caller establishes the fact that matters against the ref that
 	/// matters; there is no second opinion here worth having.
 	/// </summary>
-	public async Task<BranchDeletion> DeleteBranchAsync(string branch, CancellationToken ct = default)
+	public async Task<BranchDeletion> DeleteBranchAsync(
+		string branch,
+		DirtyWorktreeDisposition dirtyWorktreeDisposition = DirtyWorktreeDisposition.Refuse,
+		CancellationToken ct = default)
 	{
 		string sha = await RevParseAsync($"refs/heads/{branch}", ct);
 		string? removedWorktree = null;
+		string? keptWorktree = null;
+		string? detachedCommit = null;
 		if (await FindCheckoutAsync(branch, ct) is { } checkout)
 		{
-			await RemoveWorktreeAsync(checkout.Path, ct);
-			removedWorktree = checkout.Path;
+			try
+			{
+				await RemoveWorktreeAsync(checkout.Path, ct);
+				removedWorktree = checkout.Path;
+			}
+			catch (DirtyWorktreeException) when (dirtyWorktreeDisposition == DirtyWorktreeDisposition.Delete)
+			{
+				await RemoveWorktreeAsync(checkout.Path, force: true, ct);
+				removedWorktree = checkout.Path;
+			}
+			catch (DirtyWorktreeException) when (dirtyWorktreeDisposition == DirtyWorktreeDisposition.KeepDetachedCommit)
+			{
+				detachedCommit = await CommitAndDetachWorktreeAsync(checkout.Path, branch, ct);
+				keptWorktree = checkout.Path;
+			}
 		}
 		await RunAsync(ct, "branch", "-D", branch);
-		return new BranchDeletion(sha, removedWorktree);
+		return new BranchDeletion(sha, removedWorktree, keptWorktree, detachedCommit);
+	}
+
+	async Task<string> CommitAndDetachWorktreeAsync(string path, string branch, CancellationToken ct)
+	{
+		await ExternalTool.RunAsync("git", ["add", "-A"], path, ct);
+		var env = new Dictionary<string, string> {
+			["GIT_AUTHOR_NAME"] = "Stampeded",
+			["GIT_AUTHOR_EMAIL"] = "stampeded@localhost",
+			["GIT_COMMITTER_NAME"] = "Stampeded",
+			["GIT_COMMITTER_EMAIL"] = "stampeded@localhost",
+		};
+		await ExternalTool.RunAsync("git", ["commit", "-m", $"Save worktree before deleting {branch}"], path, ct, env);
+		string commit = (await ExternalTool.RunAsync("git", ["rev-parse", "HEAD"], path, ct)).Trim();
+		await ExternalTool.RunAsync("git", ["switch", "--detach"], path, ct);
+		return commit;
 	}
 
 	/// <summary>
@@ -591,20 +854,30 @@ public sealed class GitService(string repoPath)
 	/// be clean, submodules included, or nothing is deleted.
 	/// </summary>
 	async Task RemoveWorktreeAsync(string path, CancellationToken ct)
+		=> await RemoveWorktreeAsync(path, force: false, ct);
+
+	async Task RemoveWorktreeAsync(string path, bool force, CancellationToken ct)
 	{
 		try
 		{
-			await RunAsync(ct, "worktree", "remove", path);
+			if (force)
+				await RunAsync(ct, "worktree", "remove", "--force", path);
+			else
+				await RunAsync(ct, "worktree", "remove", path);
 			return;
+		}
+		catch (ToolFailedException ex) when (!force && IsDirtyWorktreeFailure(ex))
+		{
+			throw new DirtyWorktreeException(path, ex.Message);
 		}
 		catch (ToolFailedException ex) when (ex.StdErr.Contains("submodules", StringComparison.Ordinal))
 		{
 		}
 		string status = await ExternalTool.RunAsync(
 			"git", ["status", "--porcelain", "--ignore-submodules=none"], path, ct);
-		if (status.Trim().Length > 0)
+		if (!force && status.Trim().Length > 0)
 		{
-			throw new RefusedException(
+			throw new DirtyWorktreeException(path,
 				$"'{path}' contains modified or untracked files. It holds submodules, so git will not "
 				+ "remove it and it would have to be deleted outright - which is not something to do "
 				+ "to uncommitted work. Nothing was deleted.");
@@ -614,6 +887,11 @@ public sealed class GitService(string repoPath)
 		// checked out as far as git is concerned until it is gone.
 		await RunAsync(ct, "worktree", "prune");
 	}
+
+	static bool IsDirtyWorktreeFailure(ToolFailedException ex)
+		=> ex.StdErr.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase)
+			|| ex.StdOut.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase)
+			|| ex.Message.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Local branches, most recently committed first.</summary>
 	public async Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(CancellationToken ct = default)
@@ -647,6 +925,10 @@ public sealed class GitService(string repoPath)
 	public async Task<IReadOnlyList<BranchInfo>> ListStashesAsync(CancellationToken ct = default)
 		=> GitLogParser.ParseBranches(await RunAsync(ct,
 			"stash", "list", "--format=%gd%x09%H%x09%cs%x09%gs"));
+
+	/// <summary>Drops a stash entry by its reflog name, e.g. <c>stash@{0}</c>.</summary>
+	public Task DropStashAsync(string stash, CancellationToken ct = default)
+		=> RunAsync(ct, "stash", "drop", stash);
 
 	/// <summary>Points a new branch at an existing commit. Used to give a stash a durable
 	/// name: the stash itself is left in place, and nothing is checked out or applied
@@ -736,7 +1018,7 @@ public sealed class GitService(string repoPath)
 					}
 					catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 					{
-						CliLog.Write("worktree", $"could not remove {dir}: {e.Message}");
+						CliLog.WriteException("worktree", $"could not remove {dir}", e);
 					}
 				}
 			}
