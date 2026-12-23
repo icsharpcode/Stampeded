@@ -37,6 +37,11 @@ public sealed partial class ReviewDocumentState : ObservableObject
 	[ObservableProperty]
 	bool isEmpty = true;
 
+	/// <summary>Known before anything is asked of the host, so the merge area takes its place
+	/// right away instead of appearing later beside the verdict buttons and moving them.</summary>
+	[ObservableProperty]
+	bool hasPullRequest;
+
 	/// <summary>False unless a pull request is open and the host says it would take a merge.</summary>
 	[ObservableProperty]
 	bool canMerge;
@@ -130,6 +135,7 @@ public sealed class ReviewDocumentViewModel : Document
 	{
 		// Two jobs, started apart on purpose: quoting every comment reads a blob per file, and
 		// a file that cannot be read there must not be what leaves the verdict buttons dead.
+		State.HasPullRequest = workspace.CurrentPr is not null;
 		RefreshVerdictAsync().HandleExceptions();
 		RebuildAsync().HandleExceptions();
 	}
