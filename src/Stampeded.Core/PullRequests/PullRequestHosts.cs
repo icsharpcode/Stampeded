@@ -42,10 +42,22 @@ public static class PullRequestHosts
 		}
 		if (bitbucket)
 		{
-			if (Environment.GetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL") is { Length: > 0 } overrideBase)
+			// An SSH remote names the host git talks to, which says nothing about a context
+			// path or a web address of another name. Where the two differ the reader says so
+			// once, in git's config: --global covers every clone of the one server, and a
+			// repository's own entry answers for a second server. The environment variable
+			// is for a single run.
+			if (Environment.GetEnvironmentVariable(BitbucketService.BaseUrlEnvironmentVariable) is { Length: > 0 } fromEnvironment)
 			{
-				bitbucketBase = overrideBase.TrimEnd('/');
-				CliLog.Write("host", $"STAMPEDED_BITBUCKET_BASE_URL={bitbucketBase}");
+				bitbucketBase = fromEnvironment.TrimEnd('/');
+				CliLog.Write("host", $"{BitbucketService.BaseUrlEnvironmentVariable}={bitbucketBase}");
+			}
+			// Exit 1 is git saying the key is not set, which is an answer, not a failure.
+			else if ((await ExternalTool.RunAsync("git", ["config", "--get", BitbucketService.BaseUrlConfigKey],
+				repoPath, ct, okExitCodes: [1])).Trim() is { Length: > 0 } fromConfig)
+			{
+				bitbucketBase = fromConfig.TrimEnd('/');
+				CliLog.Write("host", $"git config {BitbucketService.BaseUrlConfigKey}={bitbucketBase}");
 			}
 			CliLog.Write("host", $"{remote ?? "the repository"} is Bitbucket Data Center ({bitbucketProject}/{bitbucketRepo})");
 			return new BitbucketService(repoPath, bitbucketBase, bitbucketProject, bitbucketRepo);

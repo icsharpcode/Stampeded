@@ -17,6 +17,17 @@ public sealed class BitbucketService(string repoPath, string baseUrl, string pro
 	readonly Dictionary<int, string> headRefspecs = [];
 	string? viewerLogin;
 	string? defaultBranch;
+	// Until one request has been answered, a failure may mean the base URL is wrong rather
+	// than the request.
+	bool answered;
+
+	/// <summary>The git config key that states the server's web address, for a clone whose
+	/// remote does not: an SSH remote, or a server below a context path.</summary>
+	public const string BaseUrlConfigKey = "stampeded.bitbucketBaseUrl";
+
+	/// <summary>The environment variable that states the same address for one run, and wins
+	/// over the config key.</summary>
+	public const string BaseUrlEnvironmentVariable = "STAMPEDED_BITBUCKET_BASE_URL";
 
 	public string Name => "Bitbucket Data Center";
 
@@ -108,6 +119,7 @@ public sealed class BitbucketService(string repoPath, string baseUrl, string pro
 			{
 				string output = await ExternalTool.RunAsync("curl", args, repoPath, ct, logCommand: false);
 				CliLog.Write("bitbucket", $"{method} {RouteForLog(url)} -> exit 0 ({watch.ElapsedMilliseconds} ms)");
+				answered = true;
 				return output;
 			}
 			catch (ToolFailedException ex)
@@ -115,7 +127,14 @@ public sealed class BitbucketService(string repoPath, string baseUrl, string pro
 				CliLog.Write("bitbucket", $"{method} {RouteForLog(url)} -> exit {ex.ExitCode} ({watch.ElapsedMilliseconds} ms): "
 					+ ExternalTool.FailureReason(ex.StdErr, ex.StdOut));
 				LogCurlFailure(ex);
-				throw;
+				if (answered)
+					throw;
+				// The same failure, with what to do about it where the reader is looking: a
+				// list that stays empty because the address was a guess should say so itself.
+				string advice = $"Nothing has answered at {this.baseUrl} yet. If Bitbucket's web address is another "
+					+ $"one, set {BaseUrlEnvironmentVariable} or run: git config --global {BaseUrlConfigKey} <url>";
+				CliLog.Write("bitbucket", advice);
+				throw new ToolFailedException(ex.Tool, ex.ExitCode, ex.StdErr, ex.StdOut) { Advice = advice };
 			}
 		}
 		finally

@@ -29,6 +29,11 @@ public class ToolFailedException : Exception
 	public int ExitCode { get; }
 	public string StdErr { get; }
 	public string StdOut { get; }
+
+	/// <summary>What the reader can do about the failure, when whoever ran the command knows
+	/// something its output does not say. <see cref="ExternalTool.Explain"/> puts it after
+	/// the reason, so it reaches every status line the failure does.</summary>
+	public string? Advice { get; init; }
 }
 
 /// <summary>
@@ -122,7 +127,8 @@ public static class ExternalTool
 	public static string Explain(ToolFailedException failure)
 	{
 		string reason = FailureReason(failure.StdErr, failure.StdOut);
-		return reason == "no output" ? failure.Message : reason;
+		string text = reason == "no output" ? failure.Message : reason;
+		return failure.Advice is null ? text : $"{text} - {failure.Advice}";
 	}
 
 	/// <summary>

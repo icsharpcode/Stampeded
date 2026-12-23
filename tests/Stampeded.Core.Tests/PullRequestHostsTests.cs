@@ -15,8 +15,8 @@ public class PullRequestHostsTests
 	public void ClearForcedHost()
 	{
 		oldForced = Environment.GetEnvironmentVariable("STAMPEDED_PR_HOST");
-		oldBitbucketBase = Environment.GetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL");
 		Environment.SetEnvironmentVariable("STAMPEDED_PR_HOST", null);
+		oldBitbucketBase = Environment.GetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL");
 		Environment.SetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL", null);
 	}
 
@@ -71,10 +71,10 @@ public class PullRequestHostsTests
 	}
 
 	[Test]
-	public async Task BitbucketBaseUrlOverrideSuppliesTheWebAndApiBase()
+	public async Task BitbucketBaseUrlInGitConfigSuppliesTheWebAndApiBase()
 	{
 		string repo = await NewRepoAsync("ssh://git@git.example.com:7999/PRJ/widgets.git");
-		Environment.SetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL", "https://bitbucket.example.com/bitbucket/");
+		await ExternalTool.RunAsync("git", ["config", "stampeded.bitbucketBaseUrl", "https://bitbucket.example.com/bitbucket/"], repo);
 
 		var host = await PullRequestHosts.TryForAsync(repo);
 		string? prUrl = host is null ? null : await host.PrUrlAsync(17);
@@ -82,6 +82,37 @@ public class PullRequestHostsTests
 		Assert.Multiple(() => {
 			Assert.That(host?.Name, Is.EqualTo("Bitbucket Data Center"));
 			Assert.That(prUrl, Is.EqualTo("https://bitbucket.example.com/bitbucket/projects/PRJ/repos/widgets/pull-requests/17"));
+		});
+	}
+
+	[Test]
+	public async Task BitbucketBaseUrlInTheEnvironmentWinsOverGitConfig()
+	{
+		string repo = await NewRepoAsync("ssh://git@git.example.com:7999/PRJ/widgets.git");
+		await ExternalTool.RunAsync("git", ["config", "stampeded.bitbucketBaseUrl", "https://bitbucket.example.com/bitbucket/"], repo);
+		Environment.SetEnvironmentVariable("STAMPEDED_BITBUCKET_BASE_URL", "https://other.example.com/");
+
+		var host = await PullRequestHosts.TryForAsync(repo);
+		string? prUrl = host is null ? null : await host.PrUrlAsync(17);
+
+		Assert.That(prUrl, Is.EqualTo("https://other.example.com/projects/PRJ/repos/widgets/pull-requests/17"));
+	}
+
+	[Test]
+	public async Task ABitbucketAddressNothingAnswersAtSaysHowToStateTheRightOne()
+	{
+		// Port 1 refuses at once, so this is a real curl failure without a network.
+		string repo = await NewRepoAsync("http://127.0.0.1:1/scm/PRJ/widgets.git");
+		var host = await PullRequestHosts.TryForAsync(repo);
+
+		var failure = await Assert.ThrowsAsync<ToolFailedException>(async () => await host!.ListOpenPrsAsync());
+		string status = ExternalTool.Explain(failure!);
+
+		Assert.Multiple(() => {
+			Assert.That(status, Does.StartWith("curl:"));
+			Assert.That(status, Does.Contain("http://127.0.0.1:1"));
+			Assert.That(status, Does.Contain("STAMPEDED_BITBUCKET_BASE_URL"));
+			Assert.That(status, Does.Contain("git config --global stampeded.bitbucketBaseUrl <url>"));
 		});
 	}
 
