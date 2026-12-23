@@ -142,7 +142,8 @@ sealed class SideBySidePane
 			HoverLog($"hover({side}): {relPath}:{blobLine} is not a line the compilation has");
 			return;
 		}
-		if (await semantics.GetQuickInfoAsync(relPath, offset, CancellationToken.None) is not { Length: > 0 } text)
+		if (await Stampeded.Editor.QuickInfoView.TextAtAsync(
+			semantics, relPath, offset, CancellationToken.None) is not { Length: > 0 } text)
 		{
 			HoverLog($"hover({side}): nothing to say about {relPath}:{blobLine},{position.Column}");
 			return;

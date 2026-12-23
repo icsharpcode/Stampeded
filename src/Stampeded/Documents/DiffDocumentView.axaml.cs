@@ -1403,7 +1403,8 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			HoverLog($"hover: {relPath}:{blobLine} is not a line the compilation has");
 			return;
 		}
-		string? text = await sem.GetQuickInfoAsync(relPath, pos.Value, CancellationToken.None);
+		string? text = await Stampeded.Editor.QuickInfoView.TextAtAsync(
+			sem, relPath, pos.Value, CancellationToken.None);
 		if (string.IsNullOrEmpty(text))
 		{
 			HoverLog($"hover: nothing to say about {relPath}:{blobLine},{position.Value.Column}");
