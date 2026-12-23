@@ -1383,6 +1383,11 @@ public sealed class GitService(string repoPath)
 		}
 	}
 
+	/// <summary>The address of the remote this repository fetches from and pushes to. Fails,
+	/// with git's reason, when there is no remote to name.</summary>
+	public async Task<string> GetRemoteUrlAsync(CancellationToken ct = default)
+		=> (await RunAsync(ct, "remote", "get-url", await GetRemoteAsync(ct))).Trim();
+
 	/// <summary>The account the remote belongs to on GitHub, or null when there is no remote or
 	/// it is not a GitHub one. This is who the local branches belong to: they are pushed to
 	/// that remote, so a pull request whose head repository has another owner is from a fork
@@ -1391,8 +1396,7 @@ public sealed class GitService(string repoPath)
 	{
 		try
 		{
-			string url = (await RunAsync(ct, "remote", "get-url", await GetRemoteAsync(ct))).Trim();
-			return GitHub.GitHubUrl.TryParse(url, out string owner, out _, out _) ? owner : null;
+			return GitHub.GitHubUrl.TryParse(await GetRemoteUrlAsync(ct), out string owner, out _, out _) ? owner : null;
 		}
 		catch (Infra.ToolFailedException)
 		{
