@@ -673,10 +673,43 @@ window nobody can see cannot be dragged back.
 
 ### BusyTracker
 
-Thread-safe reference-counted activity tracker; `Begin(label)` returns an `IDisposable`. Publishes
-`Text` (labels joined with `·`), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always
+Thread-safe activity tracker; `Begin(label)` returns an `IDisposable`. Publishes `Activities` (one
+`BusyActivity` per thing going on), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always
 marshalled to the UI thread. The Merge Queue pane deliberately reuses `SpinnerFrame` for its own row
 spinners rather than running a second clock.
+
+**The busy bar is also where work is stopped.** An activity that says how gets a Cancel button
+beside its label, and there are two ways to say it:
+
+- `Begin(label, cancel)` - an action, for work that already runs under a token source of its
+  own (`cts.Cancel` of an opening review, the Tests pane's run).
+- `Begin(label, ct, out token)` - a token source linked to `ct`, made and disposed with the
+  scope. The work runs on `token`; in the `catch (OperationCanceledException)` that follows,
+  **`ct` still being uncancelled is what says the reader stopped it**, as opposed to the review
+  going away. That catch is not optional: it puts the pane back into a state that says what was
+  left undone (`"Fetch stopped before it finished."`, generated sources reading `stopped`, C#
+  falling back to syntax only), because a cancelled load otherwise leaves a checklist spinning
+  for an answer that is no longer coming.
+
+What gets no Cancel, on purpose:
+
+- **Requests to the host that cannot be taken back** - a merge, marking ready, a server-side
+  rebase, queueing. Killing `gh` does not un-send the request, and the pane would report as
+  stopped something that then happens.
+- **Deleting a directory tree.** `DirectoryTree.DeleteAsync` takes no token: a checkout deleted
+  halfway still looks like one. Several are cancelled *between* them (`WorktreeManager.PruneAsync`).
+- **Moving a ref.** A pull is cancellable while it fetches and not while it fast-forwards.
+
+A cancelled command is killed with its process tree (CliWrap) and logged as `-> cancelled after N
+ms`. Whatever it may have left half-written is the canceller's to clean up, next to the call: a
+cancelled `git worktree add` deletes the directory, a cancelled clone likewise, a cancelled rebase
+in the reader's own checkout runs `git rebase --abort` there.
+
+**Nothing that walks or deletes a tree runs on the UI thread.** `ExternalTool.RunAsync` moves only
+the process to the thread pool; the continuation is back on the UI thread, and so is everything a
+method does before its first await. A recursive enumeration, a delete, or a parse of files a build
+wrote goes into `Task.Run` where it is written (`DirectoryTree.DeleteAsync`, the TRX collection in
+`TestService.RunAsync`, `RunPaneViewModel.ProjectsIn`, `GeneratedSources.Collect`).
 
 ## Every pane
 

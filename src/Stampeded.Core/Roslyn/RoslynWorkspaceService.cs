@@ -297,8 +297,12 @@ public sealed class RoslynWorkspaceService : ISemanticProvider, IDecompileTarget
 		}
 	}
 
-	void LoadSyntaxOnly(string worktree, CancellationToken ct)
+	/// <summary>Every C# file of the worktree as one project with no references but the
+	/// platform's: what is left to answer with when the solution did not load, or was not
+	/// waited for.</summary>
+	public void LoadSyntaxOnly(string worktree, CancellationToken ct)
 	{
+		worktreePath = worktree;
 		SetState(SemanticState.Loading, "syntax-only");
 		var adhoc = new AdhocWorkspace();
 		var project = adhoc.AddProject("Worktree", LanguageNames.CSharp)

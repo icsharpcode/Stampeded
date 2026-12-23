@@ -66,6 +66,9 @@ public class RoslynLspServerTests
 		finally
 		{
 			connection?.Dispose();
+			// Dispose returns before the server has left, and on Windows the directory it
+			// was started in cannot be deleted until it has.
+			LspConnection.WaitForGoodbyes();
 			Directory.Delete(dir, recursive: true);
 		}
 	}

@@ -195,7 +195,7 @@ public class TestsPaneViewModel : Tool
 
 	async Task RunABCoreAsync(string baseWorktree, string headWorktree, CancellationToken ct)
 	{
-		using var busy = workspace.Busy.Begin("A/B test run (base, then head)");
+		using var busy = workspace.Busy.Begin("A/B test run (base, then head)", () => runCts?.Cancel());
 		try
 		{
 			while (workspace.Semantics is { State: SemanticState.Restoring or SemanticState.Loading }
@@ -275,7 +275,7 @@ public class TestsPaneViewModel : Tool
 
 	async Task RunCoreAsync(string worktree, CancellationToken ct)
 	{
-		using var busy = workspace.Busy.Begin("Running tests");
+		using var busy = workspace.Busy.Begin("Running tests", () => runCts?.Cancel());
 		try
 		{
 			// The semantic load runs dotnet restore and design-time builds in this same
@@ -297,7 +297,8 @@ public class TestsPaneViewModel : Tool
 			string coverageNote = "";
 			if (coverageFile is not null && File.Exists(coverageFile))
 			{
-				var coverage = Core.Testing.CoberturaParser.Parse(File.ReadAllText(coverageFile), worktree);
+				var coverage = await Task.Run(
+					() => Core.Testing.CoberturaParser.Parse(File.ReadAllText(coverageFile), worktree), ct);
 				workspace.SetCoverage(coverage);
 				coverageNote = $"  Coverage: {coverage.Count} file(s) overlaid.";
 			}

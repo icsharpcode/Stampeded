@@ -31,6 +31,12 @@ public static class DirectoryTree
 		Directory.Delete(path, recursive: true);
 	}
 
+	/// <summary>The same, on the thread pool: a built worktree is tens of thousands of files,
+	/// and the caller is usually the UI thread. There is no token to stop it with, on purpose.
+	/// A tree deleted halfway is not a smaller tree but a broken checkout that still looks
+	/// like one, so whoever deletes several asks between them whether to go on.</summary>
+	public static Task DeleteAsync(string path) => Task.Run(() => Delete(path));
+
 	/// <summary>Removes every link in the tree - symbolic link, junction, mount point - without
 	/// entering any of them, and returns how many there were. What is left holds only its own
 	/// files.</summary>

@@ -89,6 +89,7 @@ public class PythonLspTests
 		finally
 		{
 			connection?.Dispose();
+			LspConnection.WaitForGoodbyes();
 			TempDirectory.Delete(dir);
 		}
 	}

@@ -97,6 +97,13 @@ public static class ExternalTool
 				.WithValidation(CommandResultValidation.None)
 				.ExecuteBufferedAsync(ct));
 		}
+		catch (OperationCanceledException)
+		{
+			// A command that was stopped leaves no exit code to log, and a log that goes quiet
+			// after "started" reads as a hang.
+			CliLog.Write(exe, $"{string.Join(' ', args)} -> cancelled after {watch.ElapsedMilliseconds} ms");
+			throw;
+		}
 		catch (System.ComponentModel.Win32Exception)
 		{
 			// The tool is not installed, or not on this process's PATH. Every caller is written
