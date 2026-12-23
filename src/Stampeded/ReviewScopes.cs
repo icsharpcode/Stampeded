@@ -128,14 +128,6 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public (string Base, string Head)? ReviewRange
 		=> fullRange ?? (workspace.BaseSha is { } b && workspace.HeadSha is { } h ? (b, h) : null);
 
-	/// <summary>The range whose commits are being read. The since-last-pass scope diffs
-	/// against a synthetic tree, which has no history, so its commits are the ones written
-	/// since the previous pass - however the rewrite arranged them.</summary>
-	public (string Base, string Head)? CommitRange
-		=> InSinceLastPass && workspace.LastPassHead is { } previous && workspace.HeadSha is { } head
-			? (previous, head)
-			: workspace.BaseSha is { } b && workspace.HeadSha is { } h ? (b, h) : null;
-
 	/// <summary>
 	/// Why the change cannot be read one commit at a time, or null when it can. A control that
 	/// is simply dead says nothing about itself, so the reason is what the control carries -
@@ -252,18 +244,23 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public async Task GoToCommitAsync(string sha)
 	{
 		if (Commit is null)
-			await EnterCommitAsync();
-		int index = -1;
+		{
+			await EnterCommitAsync(sha);
+			return;
+		}
+		int index = SeriesIndexOf(sha);
+		if (index >= 0 && index != CommitIndex)
+			await ApplyCommitAsync(index);
+	}
+
+	int SeriesIndexOf(string sha)
+	{
 		for (int i = 0; i < Series.Count; i++)
 		{
 			if (Series[i].Sha == sha)
-			{
-				index = i;
-				break;
-			}
+				return i;
 		}
-		if (index >= 0 && index != CommitIndex)
-			await ApplyCommitAsync(index);
+		return -1;
 	}
 
 	/// <summary>Reads the next pass from a different point. Entering the scope again is what
@@ -393,47 +390,6 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		return cachedCommits;
 	}
 
-	/// <summary>
-	/// The commits of a range. The review's own are the cache; a range inside it - the single
-	/// commit being read in per-commit mode - is a slice of that same list, which is why the
-	/// log carries each commit's parents. Anything else, such as the work since the last pass,
-	/// starts at a tree no commit names and has to be asked for.
-	/// </summary>
-	public async Task<IReadOnlyList<CommitInfo>> GetCommitsAsync(
-		(string Base, string Head) range, CancellationToken ct = default)
-	{
-		if (ReviewRange == range)
-			return await GetRangeCommitsAsync(ct);
-		var all = await GetRangeCommitsAsync(ct);
-		int head = IndexOf(all, range.Head);
-		if (head >= 0)
-		{
-			for (int i = head; i < all.Count; i++)
-			{
-				if (all[i].FirstParent is { } parent && SameCommit(parent, range.Base))
-					return [.. all.Skip(head).Take(i - head + 1)];
-			}
-		}
-		return await workspace.Git.LogAsync($"{range.Base}..{range.Head}", null, follow: false, limit: 200, ct);
-	}
-
-	static int IndexOf(IReadOnlyList<CommitInfo> commits, string sha)
-	{
-		for (int i = 0; i < commits.Count; i++)
-		{
-			if (SameCommit(commits[i].Sha, sha))
-				return i;
-		}
-		return -1;
-	}
-
-	/// <summary>Whether two revisions name the same commit, either of them abbreviated: what a
-	/// scope carries is whatever resolved it, and the log always answers in full.</summary>
-	static bool SameCommit(string a, string b)
-		=> a.Length >= b.Length
-			? a.StartsWith(b, StringComparison.Ordinal)
-			: b.StartsWith(a, StringComparison.Ordinal);
-
 	/// <summary>Lines added and removed per commit of the range, from one pass over it.</summary>
 	public async Task<IReadOnlyDictionary<string, (int Added, int Removed)>> GetRangeCommitStatsAsync(
 		CancellationToken ct = default)
@@ -487,8 +443,10 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 		await EnterCommitAsync();
 	}
 
-	/// <summary>Reads the review one commit at a time, starting at the oldest.</summary>
-	public async Task EnterCommitAsync(int index = 0)
+	/// <summary>Reads the review one commit at a time, starting at the named commit or else at
+	/// the oldest. Entered at the commit that is wanted rather than moved to it afterwards:
+	/// every commit applied counts as read, and is a stop for Back.</summary>
+	public async Task EnterCommitAsync(string? sha = null)
 	{
 		// The two scopes are alternatives, not layers: the since-last-pass scope diffs
 		// against a tree, which has no history for a commit list to come from.
@@ -513,9 +471,15 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			workspace.PostStatus(refusal);
 			return;
 		}
+		int index = sha is null ? 0 : SeriesIndexOf(sha);
+		if (sha is not null && index < 0)
+		{
+			workspace.PostStatus($"Commit {sha[..Math.Min(9, sha.Length)]} is not part of this review's series.");
+			return;
+		}
 		UserData.Write(PreferredScopeFile, CommitMode);
 		fullRange ??= range;
-		await ApplyCommitAsync(Math.Clamp(index, 0, Series.Count - 1));
+		await ApplyCommitAsync(index);
 	}
 
 	public Task StepCommitAsync(int direction)

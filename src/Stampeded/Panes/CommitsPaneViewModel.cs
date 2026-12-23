@@ -20,22 +20,41 @@ public sealed partial class CommitsState : ObservableObject
 	/// and a commit whose reasoning lives in its body says nothing there.</summary>
 	[ObservableProperty]
 	string selectedMessage = "";
+
+	[ObservableProperty]
+	CommitRow? selectedCommit;
+
+	/// <summary>The row of the commit the review is narrowed to, null while it is not narrowed
+	/// to one.</summary>
+	[ObservableProperty]
+	CommitRow? currentCommit;
 }
 
-public sealed record CommitRow(CommitInfo Commit, bool IsUncommitted = false)
+public sealed partial class CommitRow(CommitInfo commit, bool isUncommitted = false) : ObservableObject
 {
+	public CommitInfo Commit => commit;
+
+	public bool IsUncommitted => isUncommitted;
+
+	/// <summary>Whether this is the commit the review is narrowed to. It changes on a row that
+	/// stays in the list, so that stepping through the series moves the mark and nothing else.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Display), nameof(Weight))]
+	bool isCurrent;
+
 	public string Display
 	{
 		get
 		{
+			string mark = IsCurrent ? "> " : "  ";
 			if (IsUncommitted)
-				return $"uncommitted   {Commit.Subject}";
+				return $"{mark}uncommitted   {Commit.Subject}";
 			string author = Commit.Author.Length > 14 ? Commit.Author[..14] : Commit.Author;
-			return $"{Commit.ShortSha}  {Commit.Date}  {author,-14}  {Commit.Subject}";
+			return $"{mark}{Commit.ShortSha}  {Commit.Date}  {author,-14}  {Commit.Subject}";
 		}
 	}
 
-	public FontWeight Weight => IsUncommitted ? FontWeight.SemiBold : FontWeight.Normal;
+	public FontWeight Weight => IsUncommitted || IsCurrent ? FontWeight.SemiBold : FontWeight.Normal;
 }
 
 /// <summary>A file within a commit, or - when the sha is empty - within the working tree.</summary>
@@ -49,7 +68,9 @@ public sealed record CommitFileRow(string Sha, char Status, string Path)
 /// <summary>
 /// The review range's commits, newest first; selecting one lists its files, and opening
 /// a file shows that commit's change as a historical diff. Reading the change as its
-/// commit narrative is an understanding overlay - the review scope stays the full range.
+/// commit narrative is an understanding overlay - the review scope stays the full range, and
+/// the list stays the whole series when the review is narrowed to one commit or to the last
+/// pass: it is where the reader sees what else there is.
 /// </summary>
 public class CommitsPaneViewModel : Tool
 {
@@ -72,13 +93,17 @@ public class CommitsPaneViewModel : Tool
 		// Gathered and swapped in at the end: the review announces itself more than once as
 		// the parts of it arrive, and a clear before the awaits lets two runs both fill the list.
 		var rows = new List<CommitRow>();
-		CommitFiles.Clear();
-		if (workspace.Scopes.CommitRange is not { } range)
+		// The rows already listed are marked before git is asked for anything: a step through
+		// the series lists the same commits, and its mark should not wait for the re-read.
+		MarkCurrent();
+		if (workspace.Scopes.ReviewRange is null)
 		{
-			Commits.Replace(rows);
+			ShowRows(rows);
 			return;
 		}
-		State.Status = "Loading commits...";
+		// With a commit selected, the line describes that commit.
+		if (State.SelectedCommit is null)
+			State.Status = "Loading commits...";
 		try
 		{
 			// The working tree leads the list when the review's head is one: it sits on top
@@ -90,21 +115,60 @@ public class CommitsPaneViewModel : Tool
 				{
 					rows.Add(new CommitRow(
 						new CommitInfo("", "uncommitted", "", "", $"{pending.Count} file(s) not committed"),
-						IsUncommitted: true));
+						isUncommitted: true));
 				}
 			}
-			var commits = await workspace.Scopes.GetCommitsAsync(range);
+			var commits = await workspace.Scopes.GetRangeCommitsAsync();
 			foreach (var commit in commits)
 				rows.Add(new CommitRow(commit));
-			State.Status = $"{commits.Count} commit(s) in the review range"
-				+ (rows.Count > commits.Count ? ", plus uncommitted work" : "")
-				+ ". Select one to see its files.";
+			ShowRows(rows);
+			if (State.SelectedCommit is null)
+			{
+				State.Status = $"{commits.Count} commit(s) in the review range"
+					+ (rows.Count > commits.Count ? ", plus uncommitted work" : "")
+					+ ". Select one to see its files.";
+			}
 		}
 		catch (ToolFailedException ex)
 		{
+			ShowRows(rows);
 			State.Status = ExternalTool.Explain(ex);
 		}
-		Commits.Replace(rows);
+	}
+
+	/// <summary>
+	/// Puts the rows on screen. An unchanged list is left alone, which keeps the selection, its
+	/// files and the scroll position; a changed one selects the same commit again if it is still
+	/// there.
+	/// </summary>
+	void ShowRows(List<CommitRow> rows)
+	{
+		if (!rows.Select(r => r.Commit).SequenceEqual(Commits.Select(r => r.Commit)))
+		{
+			// Read before the list is emptied, which clears the selection through the binding.
+			string? selected = State.SelectedCommit?.Commit.Sha;
+			Commits.Replace(rows);
+			State.SelectedCommit = rows.FirstOrDefault(r => r.Commit.Sha == selected);
+			if (State.SelectedCommit is null)
+			{
+				CommitFiles.Clear();
+				State.SelectedMessage = "";
+			}
+		}
+		else if (State.SelectedCommit is { IsUncommitted: true } row)
+		{
+			// The same number of uncommitted files does not mean the same files.
+			SelectCommit(row);
+		}
+		MarkCurrent();
+	}
+
+	void MarkCurrent()
+	{
+		string? current = workspace.Scopes.Commit?.Sha;
+		foreach (var row in Commits)
+			row.IsCurrent = row.Commit.Sha == current;
+		State.CurrentCommit = Commits.FirstOrDefault(r => r.IsCurrent);
 	}
 
 	public void SelectCommit(CommitRow row)
