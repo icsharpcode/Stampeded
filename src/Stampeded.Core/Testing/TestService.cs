@@ -32,23 +32,30 @@ public sealed class TestService(string worktreePath)
 			.WithStandardOutputPipe(PipeTarget.ToDelegate(onOutputLine))
 			.WithStandardErrorPipe(PipeTarget.ToDelegate(onOutputLine));
 		Stampeded.Core.Infra.CliLog.Write("dotnet", $"{argsLine} (test run started)");
-		var result = await command.ExecuteAsync(ct);
+		// Started on the thread pool for the reason ExternalTool.RunAsync gives.
+		var result = await Task.Run(async () => await command.ExecuteAsync(ct));
 		Stampeded.Core.Infra.CliLog.Write("dotnet", $"{argsLine} -> exit {result.ExitCode}");
 
-		var results = new List<TestResult>();
-		foreach (var trx in Directory.EnumerateFiles(worktreePath, "*.trx", SearchOption.AllDirectories))
-		{
-			if (File.GetLastWriteTimeUtc(trx) < started)
-				continue;
-			try
+		// A walk of a worktree that has just been built in, and a parse per result file: not
+		// for the thread that asked, which is the UI's.
+		var results = await Task.Run(() => {
+			var found = new List<TestResult>();
+			foreach (var trx in Directory.EnumerateFiles(worktreePath, "*.trx", SearchOption.AllDirectories))
 			{
-				results.AddRange(TrxParser.Parse(File.ReadAllText(trx)));
+				ct.ThrowIfCancellationRequested();
+				if (File.GetLastWriteTimeUtc(trx) < started)
+					continue;
+				try
+				{
+					found.AddRange(TrxParser.Parse(File.ReadAllText(trx)));
+				}
+				catch (System.Xml.XmlException)
+				{
+					// A truncated trx from an aborted run is not worth failing the collection.
+				}
 			}
-			catch (System.Xml.XmlException)
-			{
-				// A truncated trx from an aborted run is not worth failing the collection.
-			}
-		}
+			return found;
+		}, ct);
 		return (result.ExitCode, results);
 	}
 

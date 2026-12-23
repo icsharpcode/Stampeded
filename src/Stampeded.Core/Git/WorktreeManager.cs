@@ -29,11 +29,16 @@ public sealed class WorktreeManager(string repoPath)
 			{
 				if (keep.Contains(Path.GetFileName(dir)))
 					continue;
-				DirectoryTree.Delete(dir);
+				if (ct.IsCancellationRequested)
+					break;
+				await DirectoryTree.DeleteAsync(dir);
 				removed++;
 			}
 		}
-		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, ct);
+		// Also when the deleting was cut short: git has to agree with the disk about the
+		// directories that did go.
+		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, CancellationToken.None);
+		ct.ThrowIfCancellationRequested();
 		return removed;
 	}
 
@@ -80,10 +85,13 @@ public sealed class WorktreeManager(string repoPath)
 		{
 			if (!names.Contains(Path.GetFileName(dir)))
 				continue;
-			DirectoryTree.Delete(dir);
+			if (ct.IsCancellationRequested)
+				break;
+			await DirectoryTree.DeleteAsync(dir);
 			removed++;
 		}
-		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, ct);
+		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, CancellationToken.None);
+		ct.ThrowIfCancellationRequested();
 		return removed;
 	}
 
@@ -101,7 +109,18 @@ public sealed class WorktreeManager(string repoPath)
 		Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
 		// A stale registration for a deleted directory blocks re-adding; prune first.
 		await ExternalTool.RunAsync("git", ["worktree", "prune"], repoPath, ct);
-		await ExternalTool.RunAsync("git", ["worktree", "add", "--detach", dir, sha], repoPath, ct);
+		try
+		{
+			await ExternalTool.RunAsync("git", ["worktree", "add", "--detach", dir, sha], repoPath, ct);
+		}
+		catch (OperationCanceledException)
+		{
+			// A checkout killed halfway already has the .git file that makes it look like a
+			// finished one to the test above, and would be handed out as such next time.
+			if (Directory.Exists(dir))
+				await DirectoryTree.DeleteAsync(dir);
+			throw;
+		}
 		LinkSubmodulesFromSource(dir);
 		return dir;
 	}

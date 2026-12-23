@@ -456,12 +456,43 @@ public sealed class LspConnection : IDisposable
 		}
 	}
 
+	static readonly List<Task> goodbyes = [];
+
+	/// <summary>Waits for the servers that are still being told to leave, for as long as
+	/// telling one takes. For the end of the process, where nothing else would: a thread-pool
+	/// task does not keep a process alive, and a server killed mid-write to its cache leaves
+	/// the cache broken. And for whoever deletes a directory a server was started in: on
+	/// Windows a process holds its working directory until it is gone, so the delete fails
+	/// while the server is still leaving. Blocks, so not for the UI thread.</summary>
+	public static void WaitForGoodbyes()
+	{
+		Task[] pending;
+		lock (goodbyes)
+			pending = [.. goodbyes];
+		Task.WaitAll(pending, TimeSpan.FromSeconds(3));
+	}
+
+	/// <summary>
+	/// Returns at once and says goodbye behind the caller's back. Asking a server to leave is
+	/// up to two seconds of waiting on it, a review has as many as five, and whoever closes a
+	/// review is the UI thread.
+	/// </summary>
 	public void Dispose()
 	{
 		if (disposed)
 			return;
 		disposed = true;
 		stopping.Cancel();
+		var goodbye = Task.Run(SayGoodbye);
+		lock (goodbyes)
+		{
+			goodbyes.RemoveAll(t => t.IsCompleted);
+			goodbyes.Add(goodbye);
+		}
+	}
+
+	void SayGoodbye()
+	{
 		try
 		{
 			// Asked to leave before being killed: a server that is mid-write to a cache
@@ -477,7 +508,11 @@ public sealed class LspConnection : IDisposable
 		try
 		{
 			if (!process.HasExited)
+			{
 				process.Kill(entireProcessTree: true);
+				// Kill only asks; the directory the server ran in is free once it is gone.
+				process.WaitForExit(1000);
+			}
 		}
 		catch (InvalidOperationException)
 		{

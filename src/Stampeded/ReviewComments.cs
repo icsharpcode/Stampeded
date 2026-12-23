@@ -194,8 +194,15 @@ public sealed class ReviewComments(ReviewWorkspace workspace)
 			workspace.PostStatus("No pull request: a local review has no posted comments to fetch.");
 			return;
 		}
-		using var busy = workspace.Busy.Begin("Refreshing comments");
-		await LoadPostedAsync(pr.Number, CancellationToken.None);
+		using var busy = workspace.Busy.Begin("Refreshing comments", CancellationToken.None, out var ct);
+		try
+		{
+			await LoadPostedAsync(pr.Number, ct);
+		}
+		catch (OperationCanceledException)
+		{
+			workspace.PostStatus("Stopped refreshing comments; the ones shown are from the last time they were read.");
+		}
 	}
 
 	public async Task LoadPostedAsync(int number, CancellationToken ct)

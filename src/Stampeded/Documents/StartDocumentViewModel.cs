@@ -685,10 +685,10 @@ public class StartDocumentViewModel : Document
 			// a window of its own that need not come to the front, so a rebase waiting on it is
 			// indistinguishable from one that hung unless it says which it is.
 			var phases = new Progress<string>(phase => State.Status = phase);
-			using var busy = workspace.Busy.Begin($"Rebasing {row.Info.Name}");
+			using var busy = workspace.Busy.Begin($"Rebasing {row.Info.Name}", CancellationToken.None, out var ct);
 			try
 			{
-				var result = await workspace.Git.RebaseBranchAsync(row.Info.Name, defaultBase, phases);
+				var result = await workspace.Git.RebaseBranchAsync(row.Info.Name, defaultBase, phases, ct);
 				await ReloadRefsAsync();
 				State.Status = result.Outcome == RebaseOutcome.Conflicted
 					? $"Rebase of {row.Info.Name} stopped on conflicts the merge tool did not resolve. "
@@ -709,6 +709,12 @@ public class StartDocumentViewModel : Document
 			{
 				CliLog.WriteException("action", $"rebase of {row.Info.Name} failed", ex);
 				State.Status = $"Rebase of {row.Info.Name} failed, branch left unchanged: {ExternalTool.Explain(ex)}";
+			}
+			catch (OperationCanceledException)
+			{
+				// The usual reason is a merge tool that never came to the front. Whether
+				// anything is left half-done is what the refresh below finds out and shows.
+				State.Status = $"Rebase of {row.Info.Name} stopped; the branch was not moved.";
 			}
 			finally
 			{
@@ -731,11 +737,12 @@ public class StartDocumentViewModel : Document
 		async Task FetchAsync()
 		{
 			State.Status = "Fetching...";
+			using var busy = workspace.Busy.Begin("Fetching", CancellationToken.None, out var ct);
 			try
 			{
-				string remote = await workspace.Git.GetRemoteAsync();
+				string remote = await workspace.Git.GetRemoteAsync(ct);
 				State.Status = $"Fetching from {remote}...";
-				await workspace.Git.FetchAsync();
+				await workspace.Git.FetchAsync(ct);
 				syncByBranch.Clear();
 				await ReloadRefsAsync();
 				await PrList.LoadAsync(lifetimeCts.Token);
@@ -744,6 +751,10 @@ public class StartDocumentViewModel : Document
 			catch (ToolFailedException ex)
 			{
 				State.Status = $"Fetch failed: {ExternalTool.Explain(ex)}";
+			}
+			catch (OperationCanceledException)
+			{
+				State.Status = "Fetch stopped before it finished.";
 			}
 		}
 	}
@@ -771,11 +782,12 @@ public class StartDocumentViewModel : Document
 		async Task PullAsync()
 		{
 			State.Status = $"Pulling {branch}...";
+			using var busy = workspace.Busy.Begin($"Pulling {branch}", CancellationToken.None, out var ct);
 			try
 			{
-				string remote = await workspace.Git.GetRemoteAsync();
+				string remote = await workspace.Git.GetRemoteAsync(ct);
 				State.Status = $"Pulling {branch} from {remote}...";
-				var result = await workspace.Git.PullBranchAsync(branch);
+				var result = await workspace.Git.PullBranchAsync(branch, ct);
 				syncByBranch.Remove(branch);
 				await ReloadRefsAsync();
 				State.Status = result.Outcome switch {
@@ -789,6 +801,10 @@ public class StartDocumentViewModel : Document
 			catch (ToolFailedException ex)
 			{
 				State.Status = $"Pull of {branch} failed, branch left unchanged: {ExternalTool.Explain(ex)}";
+			}
+			catch (OperationCanceledException)
+			{
+				State.Status = $"Pull of {branch} stopped, branch left unchanged.";
 			}
 		}
 	}
@@ -1009,11 +1025,12 @@ public class StartDocumentViewModel : Document
 		{
 			State.Status = $"Pushing {branch}...";
 			string remote = "the remote";
+			using var busy = workspace.Busy.Begin($"Pushing {branch}", CancellationToken.None, out var ct);
 			try
 			{
-				remote = await workspace.Git.GetRemoteAsync();
+				remote = await workspace.Git.GetRemoteAsync(ct);
 				State.Status = $"Pushing {branch} to {remote}...";
-				var result = await workspace.Git.PushBranchAsync(branch);
+				var result = await workspace.Git.PushBranchAsync(branch, ct);
 				syncByBranch.Remove(branch);
 				await ReloadRefsAsync();
 				// What a row says about a branch and its pull request is measured against the
@@ -1032,6 +1049,12 @@ public class StartDocumentViewModel : Document
 			catch (ToolFailedException ex)
 			{
 				State.Status = $"Push of {branch} failed, {remote} unchanged: {ExternalTool.Explain(ex)}";
+			}
+			catch (OperationCanceledException)
+			{
+				// Stopping the push stops this side of it. A remote that had already been sent
+				// everything may still have taken it, and only asking it says which.
+				State.Status = $"Push of {branch} stopped before {remote} answered. Fetch to see whether it arrived.";
 			}
 		}
 	}
@@ -1062,6 +1085,8 @@ public class StartDocumentViewModel : Document
 		{
 			string branch = row.Info.Name;
 			BranchDeletion deletion;
+			// No Cancel: a worktree that goes with the branch is deleted whole or not at all.
+			using var busy = workspace.Busy.Begin($"Deleting {branch}");
 			try
 			{
 				deletion = await workspace.Git.DeleteBranchAsync(branch);
@@ -1190,6 +1215,7 @@ public class StartDocumentViewModel : Document
 				{
 					Activate();
 					State.IsPreparing = false;
+					State.Status = $"Stopped opening {what}.";
 				}
 			}
 			catch (Exception ex)

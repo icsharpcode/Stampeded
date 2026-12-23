@@ -114,6 +114,24 @@ public class WorktreeCacheTests
 		Assert.That(listed, Does.Not.Contain(first[..9]));
 	}
 
+	// Deleting is cancelled between worktrees, never inside one: a checkout deleted halfway
+	// still looks like a checkout.
+	[Test]
+	public async Task ACancelledPruneDeletesNothingMoreAndSaysSo()
+	{
+		var manager = new WorktreeManager(repo);
+		await Commit("a.txt", "a\n");
+		string first = await RevParse("HEAD");
+		string dir = await manager.GetOrCreateAsync(first);
+		using var cancelled = new CancellationTokenSource();
+		cancelled.Cancel();
+
+		Assert.That(async () => await manager.PruneAsync([], cancelled.Token),
+			Throws.InstanceOf<OperationCanceledException>());
+
+		Assert.That(File.Exists(Path.Combine(dir, "a.txt")), Is.True);
+	}
+
 	IEnumerable<string> Cached()
 	{
 		string dir = Path.Combine(cacheRoot, "stampeded", "worktrees", Path.GetFileName(repo));

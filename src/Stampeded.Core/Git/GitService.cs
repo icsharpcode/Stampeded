@@ -877,11 +877,12 @@ public sealed class GitService(string repoPath)
 						+ "Nothing was deleted.");
 				}
 			}
-			DirectoryTree.Delete(path);
+			await DirectoryTree.DeleteAsync(path);
 		}
 		// The worktree's administrative entry outlives the directory, and the branch stays
-		// checked out as far as git is concerned until it is gone.
-		await RunAsync(ct, "worktree", "prune");
+		// checked out as far as git is concerned until it is gone - also when the caller
+		// has lost interest since the directory went.
+		await RunAsync(CancellationToken.None, "worktree", "prune");
 	}
 
 	/// <summary>Local branches, most recently committed first.</summary>
@@ -989,6 +990,21 @@ public sealed class GitService(string repoPath)
 				}
 			}
 			return new RebaseResult(before, checkout?.Path, RebaseOutcome.Rebased, dir);
+		}
+		catch (OperationCanceledException) when (checkout is not null)
+		{
+			// A scratch worktree takes the interrupted rebase with it when it is removed below.
+			// A checkout of the reader's own has to be put back where it was, and when that
+			// fails too the rebase stays in progress there for them to abort.
+			try
+			{
+				await ExternalTool.RunAsync("git", ["rebase", "--abort"], dir, CancellationToken.None);
+			}
+			catch (ToolFailedException e)
+			{
+				CliLog.WriteException("rebase", $"a cancelled rebase could not be aborted in {dir}", e);
+			}
+			throw;
 		}
 		finally
 		{
@@ -1201,10 +1217,14 @@ public sealed class GitService(string repoPath)
 			return new PullResult(PullOutcome.Diverged, target);
 		// Same constraint as a rebase: git allows a branch in one checkout at a time, and a
 		// checkout that has it has to move with it rather than be left behind.
-		if (await FindCheckoutAsync(branch, ct) is { } checkout)
-			await ExternalTool.RunAsync("git", ["merge", "--ff-only", target], checkout.Path, ct);
+		var checkout = await FindCheckoutAsync(branch, ct);
+		// Up to here a cancelled pull has only fetched. Moving the branch is not interrupted:
+		// a fast-forward killed halfway leaves a checkout between two commits.
+		ct.ThrowIfCancellationRequested();
+		if (checkout is not null)
+			await ExternalTool.RunAsync("git", ["merge", "--ff-only", target], checkout.Path, CancellationToken.None);
 		else
-			await RunAsync(ct, "branch", "--force", branch, target);
+			await RunAsync(CancellationToken.None, "branch", "--force", branch, target);
 		return new PullResult(PullOutcome.FastForwarded, target);
 	}
 
