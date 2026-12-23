@@ -476,15 +476,25 @@ above.
    while HEAD happens to lag behind it, and it cannot recognise a rebase merge at all. The caller
    establishes the fact that matters against the ref that matters.
 
-**`RemoveWorktreeAsync`** - the submodule escape hatch. `git worktree remove` **rejects any worktree
-containing submodules outright**; the check runs before `--force` is even consulted, so a repository
-with a submodule could otherwise never have a worktree removed here. The fallback catches
-specifically `ex.StdErr.Contains("submodules")`, then **establishes for itself what git would have
-enforced**: `git status --porcelain --ignore-submodules=none` must be empty, or it throws
-`RefusedException` and deletes nothing. Only then `Directory.Delete(recursive)` plus `git worktree
-prune` - because **the administrative entry outlives the directory, and the branch stays checked out
-as far as git is concerned until it is gone.** Note this is *stricter* than git's own `--force`,
-which would discard uncommitted work.
+**`RemoveWorktreeAsync`** - git is not asked to delete the directory. `git worktree remove` walks
+the tree itself, and what it does at a **junction** depends on which git it is: one that takes a
+junction for a directory deletes whatever the junction leads to. A worktree that was built in has
+such links - Bazel's `bazel-bin` and `bazel-out` are junctions into an output base every checkout
+shares - and this tool links submodules into review worktrees itself. So the method **establishes
+for itself what git would have enforced** - `git status --porcelain --ignore-submodules=none` must
+be empty unless the caller forces it, or it throws `DirtyWorktreeException` and deletes nothing -
+then calls `DirectoryTree.Delete`, then `git worktree prune`, because **the administrative entry
+outlives the directory, and the branch stays checked out as far as git is concerned until it is
+gone.** This also gets past git's refusal to remove any worktree that contains submodules, which
+comes before `--force` is even consulted.
+
+**`DirectoryTree.Delete`** (`Infra/`) is the one way a directory tree is deleted here: the worktree
+cache, a removed worktree, the scratch checkout of a rebase, build output. `RemoveLinks` first takes
+every symbolic link and junction out *as a link*, never entering one, and clears the read-only flag
+Windows would refuse a delete over; only then does `Directory.Delete(recursive)` run, on a tree
+that holds nothing but its own files. A reparse point that is not a link (a cloud placeholder) is
+not entered by the walk either. **Do not add a `Directory.Delete(path, recursive: true)` or a `git
+worktree remove` on anything a build may have run in.**
 
 **`PullBranchAsync`** never merges. Divergence needs a rebase, which is a different decision offered
 separately. A checkout that holds the branch must move *with* it rather than be left behind.
@@ -516,9 +526,9 @@ public async Task<RebaseResult> RebaseBranchAsync(string branch, string onto,
 6. Otherwise drive `ResolveConflictsAsync`. If it does not finish, **the scratch worktree is
    deliberately left behind**, because the rebase is still in progress in it and discarding it would
    throw away the resolutions the user just made.
-7. `finally`: a scratch worktree not being left in place is removed with `worktree remove --force`,
-   falling back to `worktree prune` **plus `Directory.Delete`** - pruning deregisters but does not
-   remove the directory.
+7. `finally`: a scratch worktree not being left in place is removed through `RemoveWorktreeAsync`
+   with `force` - it is this tool's own checkout. A directory that will not go is logged, not
+   thrown: it is not what the rebase has to report.
 
 **`ResolveConflictsAsync`** - the conflict loop, up to **50 steps** (a rebase stops once per
 conflicting commit). Each step: snapshot the conflicted paths, run `git mergetool -y` (**`-y`

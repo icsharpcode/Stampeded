@@ -258,9 +258,9 @@ public class GitMergeStateTests
 		await Git("worktree", "add", "--quiet", worktree, "already-in");
 		await File.WriteAllTextAsync(Path.Combine(worktree, "scratch.txt"), "work in progress");
 
-		// git tests cleanliness before it refuses on submodules, so a dirty worktree never
-		// reaches the fallback that deletes the directory - which is the point: the path that
-		// can delete outright is only entered for a worktree git has already found clean.
+		// Cleanliness is established before anything is deleted, submodules or not: the
+		// directory is only ever deleted outright once it is known to hold nothing but a
+		// checkout.
 		Assert.That(async () => await new GitService(repo).DeleteBranchAsync("already-in"),
 			Throws.InstanceOf<ToolFailedException>());
 
@@ -270,6 +270,34 @@ public class GitMergeStateTests
 		Assert.That(await Git("branch", "--format=%(refname:short)"), Does.Contain("already-in"));
 
 		await Git("worktree", "remove", "--force", worktree);
+	}
+
+	// A build leaves links in a worktree - ignored, so the worktree is still clean - and they
+	// lead to things every checkout shares. Removing the worktree removes the links.
+	[Test]
+	public async Task RemovingAWorktreeLeavesWhatItsLinksLeadTo()
+	{
+		await File.WriteAllTextAsync(Path.Combine(repo, ".gitignore"), "bazel-out\n");
+		await Git("add", ".gitignore");
+		await Git("commit", "--quiet", "-m", "ignore build output");
+		await Git("branch", "already-in");
+		string worktree = NewDirectory();
+		await Git("worktree", "add", "--quiet", worktree, "already-in");
+		string shared = NewDirectory();
+		await File.WriteAllTextAsync(Path.Combine(shared, "install.txt"), "shared by every checkout");
+		string link = Path.Combine(worktree, "bazel-out");
+		if (OperatingSystem.IsWindows())
+			await ExternalTool.RunAsync("cmd", ["/c", "mklink", "/J", link, shared], worktree);
+		else
+			Directory.CreateSymbolicLink(link, shared);
+
+		await new GitService(repo).DeleteBranchAsync("already-in");
+
+		Assert.Multiple(() => {
+			Assert.That(Directory.Exists(worktree), Is.False);
+			Assert.That(File.Exists(Path.Combine(shared, "install.txt")), Is.True,
+				"what the link led to is not the worktree's to delete");
+		});
 	}
 
 	/// <summary>Gives the repository a submodule, which is what makes git refuse to remove

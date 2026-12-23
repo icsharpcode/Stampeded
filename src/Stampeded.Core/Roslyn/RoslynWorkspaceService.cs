@@ -288,7 +288,7 @@ public sealed class RoslynWorkspaceService : ISemanticProvider, IDecompileTarget
 		{
 			try
 			{
-				Directory.Delete(dir, recursive: true);
+				DirectoryTree.Delete(dir);
 			}
 			catch (IOException)
 			{
