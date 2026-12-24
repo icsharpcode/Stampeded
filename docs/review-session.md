@@ -166,8 +166,15 @@ Refusals are properties, not silent disabled controls: `CommitScopeRefusal` / `S
 return the same sentence the enter method would post, so the tooltip and the outcome cannot drift.
 
 `PassBaselineKind` picks what "last pass" means: `MarkedViewed` (default - opening a review is not
-reading it), `SubmittedReview`, `Opened`. `ReviewWorkspace.ReadPassBaselinesAsync` (`:989`) only
-offers those whose commit is still in the repository.
+reading it), `SubmittedReview`, `Opened`; the choice is kept in `pass-baseline.txt`. Each names the
+newest earlier pass of its kind. `ReviewWorkspace.EarlierPasses` is all of them, newest first, each
+with why its commit cannot be read when it cannot: a commit that is missing is asked of the remote
+first (`GitService.RestoreCommitAsync`), and one that nobody hands back **stays in the list,
+disabled, with the reason** - "never happened" and "happened at a commit that is gone" are
+different answers. The drop-down beside the button lists every earlier pass by date and head, and
+picking one reads from it for this review only. When the preferred kind cannot be read the scope
+starts from the next one and the button's tooltip says so; an older pass of the same kind never
+stands in silently.
 
 `ScopeKey` (`"commit:<sha>"`, `"pass"`, or null) is recorded into every navigation history entry,
 and `RestoreScopeAsync` puts the scope back before navigating - a line recorded in one commit's

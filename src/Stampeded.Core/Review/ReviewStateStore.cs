@@ -9,12 +9,25 @@ namespace Stampeded.Core.Review;
 public sealed record StoredComment(Guid Id, CommentAnchor Anchor, string Body, DateTimeOffset CreatedAt,
 	long? InReplyTo = null);
 
+/// <summary>
+/// One head a review was read at. <paramref name="Marked"/> says a file was ticked off there,
+/// <paramref name="Submitted"/> that a review was submitted there; a pass that is neither was
+/// only opened. <paramref name="At"/> is when the reader was last at this head - opening it,
+/// ticking a file, submitting - and null for a pass taken over from a state file that kept
+/// no times.
+/// </summary>
+public sealed record ReviewPass(string Head, string? Base, DateTimeOffset? At = null, bool Marked = false,
+	bool Submitted = false);
+
 // Depth carried a per-file review plan that no longer exists. The field stays so state files
-// written by an older build still parse; nothing reads or writes it.
+// written by an older build still parse; nothing reads or writes it. The same goes for the
+// eight Previous*/Marked*/Submitted* slots: they held one pass per kind, each overwritten by
+// the next, and are read once to seed Passes.
 sealed record ReviewStateFile(string HeadSha, Dictionary<string, bool> Viewed, List<StoredComment>? Drafts, Dictionary<string, bool>? GuideChecks, Dictionary<string, string>? Depth = null, string? BaseSha = null, string? PreviousHead = null, string? PreviousBase = null,
 	string? MarkedHead = null, string? MarkedBase = null, string? SubmittedHead = null, string? SubmittedBase = null,
 	string? PreviousMarkedHead = null, string? PreviousMarkedBase = null,
-	string? PreviousSubmittedHead = null, string? PreviousSubmittedBase = null);
+	string? PreviousSubmittedHead = null, string? PreviousSubmittedBase = null,
+	List<ReviewPass>? Passes = null);
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(ReviewStateFile))]
@@ -59,28 +72,41 @@ public sealed class ReviewStateStore
 	/// invalidate only what changed, do not repeat the whole first pass).</summary>
 	public (string PreviousHead, Dictionary<string, bool> PreviousViewed)? Superseded { get; private set; }
 
+	/// <summary>
+	/// Every head this review was read at, in the order they were last opened; the last one is
+	/// the head being read. All of them are kept: a review reloaded after each of three pushes
+	/// has four, and the one the reader actually read is among them whichever it was.
+	/// </summary>
+	public IReadOnlyList<ReviewPass> Passes => Review?.Passes ?? [];
+
+	/// <summary>The passes before the one being read, oldest first.</summary>
+	public IReadOnlyList<ReviewPass> EarlierPasses => Passes.Count > 1 ? [.. Passes.Take(Passes.Count - 1)] : [];
+
 	/// <summary>The head this review was last read at before the current one, or null on a
 	/// first pass. Unlike <see cref="Superseded"/> this outlives the open that discovered the
 	/// move: a reader who closes the app and comes back still wants the diff against what
 	/// they read last time, not a fresh pass over the whole change.</summary>
-	public string? PreviousHead => current?.PreviousHead;
+	public string? PreviousHead => EarlierPasses.LastOrDefault()?.Head;
 
 	/// <summary>The base that head was reviewed against, so the work of that pass can be
 	/// identified as base..head however the branch was rewritten since.</summary>
-	public string? PreviousBase => current?.PreviousBase;
+	public string? PreviousBase => EarlierPasses.LastOrDefault()?.Base;
 
 	/// <summary>The head at which the reader last ticked a file off, before the current one -
 	/// the last head they can be said to have read rather than merely opened. Null until they
 	/// have ticked one off at a head that has since moved.</summary>
-	public string? PreviousMarkedHead => current?.PreviousMarkedHead;
+	public string? PreviousMarkedHead => EarlierPasses.LastOrDefault(p => p.Marked)?.Head;
 
-	public string? PreviousMarkedBase => current?.PreviousMarkedBase;
+	public string? PreviousMarkedBase => EarlierPasses.LastOrDefault(p => p.Marked)?.Base;
 
 	/// <summary>The head at which the reader last submitted a review, before the current one:
 	/// the point they last said something to the author about.</summary>
-	public string? PreviousSubmittedHead => current?.PreviousSubmittedHead;
+	public string? PreviousSubmittedHead => EarlierPasses.LastOrDefault(p => p.Submitted)?.Head;
 
-	public string? PreviousSubmittedBase => current?.PreviousSubmittedBase;
+	public string? PreviousSubmittedBase => EarlierPasses.LastOrDefault(p => p.Submitted)?.Base;
+
+	/// <summary>The clock a pass is dated by. A test sets it; nothing else has a reason to.</summary>
+	public Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
 
 	public ReviewStateStore(string? directory = null)
 	{
@@ -154,46 +180,87 @@ public sealed class ReviewStateStore
 			// Written straight away, before anything has been read: what the next pass needs
 			// from this one is the head it was opened at, and a reader who looks around and
 			// comes back tomorrow has still had a pass at this head.
-			current = new ReviewStateFile(headSha, [], [], []) { BaseSha = baseSha };
+			current = new ReviewStateFile(headSha, [], [], []) {
+				BaseSha = baseSha,
+				Passes = [new ReviewPass(headSha, baseSha, Now())],
+			};
 			Save();
+			return;
 		}
-		else if (current.HeadSha != headSha)
+		bool seeded = current.Passes is null;
+		var passes = current.Passes ?? SeedPasses(current);
+		if (current.HeadSha != headSha)
 		{
 			Superseded = (current.HeadSha, new Dictionary<string, bool>(current.Viewed));
-			// The outgoing pass becomes the baseline the next one is read against. Recorded
-			// only here: writing it whenever the review is opened would collapse the baseline
-			// onto the head being read, and there would be nothing left to compare with.
-			current = current with {
-				HeadSha = headSha,
-				Viewed = [],
-				BaseSha = baseSha,
-				PreviousHead = current.HeadSha,
-				PreviousBase = current.BaseSha,
-				// What the outgoing pass was: where a file was ticked off, where a review was
-				// submitted. A pass that did neither leaves the older marks standing, which is
-				// what keeps opening a review from counting as having read it.
-				PreviousMarkedHead = current.MarkedHead ?? current.PreviousMarkedHead,
-				PreviousMarkedBase = current.MarkedHead is not null ? current.MarkedBase : current.PreviousMarkedBase,
-				PreviousSubmittedHead = current.SubmittedHead ?? current.PreviousSubmittedHead,
-				PreviousSubmittedBase = current.SubmittedHead is not null
-					? current.SubmittedBase
-					: current.PreviousSubmittedBase,
-				MarkedHead = null,
-				MarkedBase = null,
-				SubmittedHead = null,
-				SubmittedBase = null,
-			};
-			// Persist the head move now: reopening before the next SetViewed must not
-			// re-read the old head from disk and report a second supersede.
-			Save();
+			// The outgoing pass stays in the list as it was, which is what makes it a baseline
+			// the next one can be read against. A head the review has been at before - a push
+			// taken back - is that pass again, moved to the end with whatever was done there.
+			var returning = passes.Find(p => p.Head == headSha) ?? new ReviewPass(headSha, baseSha);
+			passes.RemoveAll(p => p.Head == headSha);
+			passes.Add(returning with { Base = baseSha ?? returning.Base, At = Now() });
 		}
 		else if (baseSha is not null && current.BaseSha != baseSha)
 		{
 			// The head stayed put while the target branch moved under it, so the same work
 			// is now read against a different base.
-			current = current with { BaseSha = baseSha };
-			Save();
+			passes[^1] = passes[^1] with { Base = baseSha };
 		}
+		else if (!seeded)
+		{
+			return;
+		}
+		// Persisted now: reopening before the next SetViewed must not re-read the old head
+		// from disk and report a second supersede.
+		current = current with {
+			HeadSha = headSha,
+			Viewed = current.HeadSha == headSha ? current.Viewed : [],
+			BaseSha = baseSha ?? (current.HeadSha == headSha ? current.BaseSha : null),
+			Passes = passes,
+			PreviousHead = null,
+			PreviousBase = null,
+			MarkedHead = null,
+			MarkedBase = null,
+			SubmittedHead = null,
+			SubmittedBase = null,
+			PreviousMarkedHead = null,
+			PreviousMarkedBase = null,
+			PreviousSubmittedHead = null,
+			PreviousSubmittedBase = null,
+		};
+		Save();
+	}
+
+	/// <summary>The passes a state file with one slot per kind knew of, ending with the head it
+	/// was at. The slots kept no order among themselves; the head last opened is known to be the
+	/// most recent of them, and goes last before the current one.</summary>
+	static List<ReviewPass> SeedPasses(ReviewStateFile file)
+	{
+		var passes = new List<ReviewPass>();
+		Add(file.PreviousMarkedHead, file.PreviousMarkedBase, marked: true, submitted: false);
+		Add(file.PreviousSubmittedHead, file.PreviousSubmittedBase, marked: false, submitted: true);
+		Add(file.PreviousHead, file.PreviousBase, marked: false, submitted: false);
+		Add(file.HeadSha, file.BaseSha, file.MarkedHead == file.HeadSha, file.SubmittedHead == file.HeadSha);
+		return passes;
+
+		void Add(string? head, string? baseSha, bool marked, bool submitted)
+		{
+			if (head is null)
+				return;
+			var known = passes.Find(p => p.Head == head) ?? new ReviewPass(head, baseSha);
+			passes.RemoveAll(p => p.Head == head);
+			passes.Add(known with {
+				Base = known.Base ?? baseSha,
+				Marked = known.Marked || marked,
+				Submitted = known.Submitted || submitted,
+			});
+		}
+	}
+
+	/// <summary>Changes the pass being read, in <paramref name="file"/>'s own list.</summary>
+	static void UpdatePass(ReviewStateFile? file, Func<ReviewPass, ReviewPass> change)
+	{
+		if (file?.Passes is { Count: > 0 } passes)
+			passes[^1] = change(passes[^1]);
 	}
 
 	public bool IsViewed(string path)
@@ -207,7 +274,29 @@ public sealed class ReviewStateStore
 		// Ticking a file off is the act that makes this head a pass. Unticking is not: it says
 		// the reader wants to look again, not that they never did.
 		if (viewed)
-			current = current with { MarkedHead = current.HeadSha, MarkedBase = current.BaseSha };
+		{
+			var now = Now();
+			UpdatePass(current, pass => pass with { Marked = true, At = now });
+			// Read one commit at a time, the tick goes to that commit's own file - and the
+			// review has been read at this head all the same. Without this a reader who only
+			// ever works commit by commit never has a pass to come back to.
+			if (reviewState is not null)
+			{
+				UpdatePass(reviewState, pass => pass with { Marked = true, At = now });
+				SaveReview();
+			}
+		}
+		Save();
+	}
+
+	/// <summary>Ticks off files the reader read at an earlier head and the push since did not
+	/// touch. They show as read, and the head is no more a pass for it: nothing was read here.</summary>
+	public void CarryOverViewed(IEnumerable<string> paths)
+	{
+		if (current is null)
+			return;
+		foreach (var path in paths)
+			current.Viewed[path] = true;
 		Save();
 	}
 
@@ -215,10 +304,11 @@ public sealed class ReviewStateStore
 	/// be measured from what the author was last told.</summary>
 	public void RecordReviewSubmitted()
 	{
-		if (current is null)
-			return;
-		current = current with { SubmittedHead = current.HeadSha, SubmittedBase = current.BaseSha };
-		Save();
+		// The review's record and not a scope's: a review submitted while reading one commit
+		// was still said about the pull request.
+		var now = Now();
+		UpdatePass(Review, pass => pass with { Submitted = true, At = now });
+		SaveReview();
 	}
 
 	public bool GetGuideCheck(string stageId)

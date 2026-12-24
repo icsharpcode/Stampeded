@@ -588,8 +588,10 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	{
 		if (PrCache.Load(Path.GetFileName(RepoPath), number) is not { } cached)
 			return null;
-		return await Git.TryRevParseAsync(cached.HeadSha, ct) is not null
-			&& await Git.TryRevParseAsync(cached.BaseSha, ct) is not null
+		// Asked of the object database: a full SHA resolves to itself whether or not the commit
+		// it names is there, and a snapshot whose commits were collected cannot be diffed.
+		return await Git.HasCommitAsync(cached.HeadSha, ct)
+			&& await Git.HasCommitAsync(cached.BaseSha, ct)
 			? cached
 			: null;
 	}
@@ -1147,26 +1149,42 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	public IReadOnlySet<string>? TouchedSinceLastPass { get; private set; }
 
 	/// <summary>
-	/// The earlier points this review can be read against, in the order they are offered:
-	/// where the reader last ticked a file off, where they last submitted a review, and the
-	/// head they last opened. Only those whose commit is still in the repository - a pass at
-	/// a head that has been pruned cannot be diffed against.
+	/// Every head this review was read at before the one on screen, newest first, each with
+	/// why its commit cannot be read when it cannot. One that is missing stays in the list: a
+	/// pass that happened and whose commit is gone is not the same as no pass, and the reader
+	/// is owed the difference.
 	/// </summary>
-	public IReadOnlyList<PassBaseline> PassBaselines { get; private set; } = [];
+	public IReadOnlyList<EarlierPass> EarlierPasses { get; private set; } = [];
 
-	async Task<IReadOnlyList<PassBaseline>> ReadPassBaselinesAsync(CancellationToken ct)
+	/// <summary>Commits the remote has already refused to hand back, with its reason. Asked
+	/// once per run: a head that is gone everywhere would otherwise cost every open and every
+	/// reload a fetch that is known to fail.</summary>
+	readonly Dictionary<string, string> unfetchable = new(StringComparer.Ordinal);
+
+	async Task<IReadOnlyList<EarlierPass>> ReadEarlierPassesAsync(CancellationToken ct)
 	{
-		var found = new List<PassBaseline>();
-		await Add(PassBaselineKind.MarkedViewed, Store.PreviousMarkedHead, Store.PreviousMarkedBase);
-		await Add(PassBaselineKind.SubmittedReview, Store.PreviousSubmittedHead, Store.PreviousSubmittedBase);
-		await Add(PassBaselineKind.Opened, Store.PreviousHead, Store.PreviousBase);
+		var found = new List<EarlierPass>();
+		foreach (var pass in Store.EarlierPasses.Reverse())
+			found.Add(new EarlierPass(pass, await MissingCommitAsync(pass.Head, ct)));
 		return found;
+	}
 
-		async Task Add(PassBaselineKind kind, string? head, string? baseSha)
+	/// <summary>Why <paramref name="commit"/> cannot be read, or null when it can - after
+	/// fetching it back from the remote if that is what it took.</summary>
+	async Task<string?> MissingCommitAsync(string commit, CancellationToken ct)
+	{
+		if (await Git.HasCommitAsync(commit, ct))
+			return null;
+		if (unfetchable.TryGetValue(commit, out string? known))
+			return known;
+		if (Offline)
+			return "it is not in this repository, and the review is open offline";
+		if (await Git.RestoreCommitAsync(commit, ct) is not { } reason)
 		{
-			if (head is not null && await Git.HasCommitAsync(head, ct))
-				found.Add(new PassBaseline(kind, head, baseSha));
+			CliLog.Write("action", $"re-review: fetched {commit[..Math.Min(9, commit.Length)]} back from the remote");
+			return null;
 		}
+		return unfetchable[commit] = "it is not in this repository, and the remote did not hand it back: " + reason;
 	}
 
 	public bool IsTouchedSinceLastPass(string path) => TouchedSinceLastPass?.Contains(path) ?? false;
@@ -1179,25 +1197,25 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		LastPassHead = null;
 		LastPassBase = null;
 		TouchedSinceLastPass = null;
-		PassBaselines = [];
+		EarlierPasses = [];
 		Scopes.ForgetSinceLastPassTree();
 		if (HeadSha is null)
 			return;
-		PassBaselines = await ReadPassBaselinesAsync(ct);
+		EarlierPasses = await ReadEarlierPassesAsync(ct);
 		// The baseline comes from the store rather than from the move this open discovered:
 		// a reader who closes the app between two passes still wants the diff against what
 		// they read last time.
-		if (Store.PreviousHead is { } previous)
+		if (EarlierPasses.FirstOrDefault() is { } previous)
 		{
-			if (await Git.HasCommitAsync(previous, ct))
+			if (previous.Missing is null)
 			{
-				LastPassHead = previous;
-				LastPassBase = Store.PreviousBase;
+				LastPassHead = previous.Pass.Head;
+				LastPassBase = previous.Pass.Base;
 			}
 			else
 			{
-				StatusMessage?.Invoke($"The head you read last time ({previous[..9]}) is no longer in this "
-					+ "repository, so there is nothing to compare this pass against.");
+				StatusMessage?.Invoke($"The head you read last time ({previous.Pass.Head[..9]}) cannot be "
+					+ $"compared against: {previous.Missing}");
 			}
 		}
 		if (Store.Superseded is not { } superseded)
@@ -1208,8 +1226,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			var touched = changes.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
 			TouchedSinceLastPass = touched;
 			var carried = ReReview.CarryOverViewed(superseded.PreviousViewed, touched);
-			foreach (var path in carried)
-				Store.SetViewed(path, true);
+			Store.CarryOverViewed(carried);
 			int invalidated = superseded.PreviousViewed.Count(kv => kv.Value) - carried.Count;
 			CliLog.Write("action", $"re-review: {superseded.PreviousHead[..9]} -> {HeadSha[..9]}, {touched.Count} touched, {carried.Count} carried, {invalidated} invalidated");
 			StatusMessage?.Invoke(
@@ -1224,22 +1241,15 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 	}
 
-	/// <summary>The ref-name component this review's pinned commits live under. A pull
-	/// request is named by its number; a local range by its text, with everything a ref name
-	/// cannot carry replaced.</summary>
-	string ReviewRefKey()
-		=> CurrentPr is { } pr
-			? $"pr/{pr.Number}"
-			: "local/" + new string((LocalRange is { } range ? $"{range.Base}..{range.Head}" : HeadSha ?? "")
-				.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-').ToArray());
-
+	/// <summary>Keeps every head this review has been read at in the repository, the one on
+	/// screen included: it is the next pass's baseline, and the author's next push unhooks it.</summary>
 	async Task PinReviewHeadsAsync(CancellationToken ct)
 	{
 		if (HeadSha is not { } head)
 			return;
 		try
 		{
-			await Git.PinReviewHeadsAsync(ReviewRefKey(), head, LastPassHead, ct);
+			await Git.KeepCommitsAsync([head, .. Store.Passes.Select(p => p.Head)], ct);
 		}
 		catch (ToolFailedException ex)
 		{
@@ -1870,6 +1880,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		Checks = null;
 		Comments.Clear();
 		LastPassHead = null;
+		EarlierPasses = [];
 		TouchedSinceLastPass = null;
 		ResetChangeMap();
 		WorktreePath = null;

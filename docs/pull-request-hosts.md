@@ -439,18 +439,30 @@ thread rather than a new comment on the same line, and replies survive their lin
 2. **`HeadSha` differs** - the push happened:
    - `Superseded = (oldHead, copy of Viewed)` - a one-shot signal, non-null only for the open that
      discovered the move.
-   - `Viewed` is cleared; `PreviousHead`/`PreviousBase` take the outgoing values.
-   - `PreviousMarkedHead = MarkedHead ?? PreviousMarkedHead`, likewise for `Submitted` - **a pass
-     that neither ticked a file off nor submitted anything leaves the older marks standing**, which
-     is what keeps merely *opening* a review from counting as having read it.
-   - `Marked*`/`Submitted*` are reset, and the file is saved **now**: reopening before the next
-     `SetViewed` must not re-read the old head from disk and report a second supersede.
+   - `Viewed` is cleared, and a new `ReviewPass` for the head is appended to `Passes`. **The
+     outgoing pass stays in the list as it was** - nothing is overwritten, so a review reloaded
+     after each of three pushes still has the head that was actually read. A head the review has
+     been at before is that pass again, moved to the end.
+   - The file is saved **now**: reopening before the next `SetViewed` must not re-read the old
+     head from disk and report a second supersede.
 3. **Same head, different base** - the target branch moved under the same work; record the new base.
 4. Same head and base -> nothing.
 
-`SetViewed`: ticking a file off is the act that makes this head a pass, so it stamps
-`MarkedHead`/`MarkedBase`. **Unticking does not** - it says the reader wants to look again, not that
-they never did. `RecordReviewSubmitted` stamps `SubmittedHead`/`SubmittedBase`.
+`Passes` is every head the review was read at, in the order they were last opened; the last is the
+one on screen. A pass carries its base, when the reader was last there, and whether a file was
+ticked off (`Marked`) or a review submitted (`Submitted`) at it. `PreviousHead`,
+`PreviousMarkedHead` and `PreviousSubmittedHead` are read off that list: the newest earlier pass,
+the newest one that was marked, the newest one that was submitted - **a pass that did neither
+leaves the older marks standing**, which is what keeps merely *opening* a review from counting as
+having read it. A state file from before the list had one overwritable slot per kind; those seed
+the list once.
+
+`SetViewed`: ticking a file off is the act that makes this head a pass, so it marks the pass.
+**Unticking does not** - it says the reader wants to look again, not that they never did. A tick
+made while reading one commit goes to that commit's file and marks the review's pass as well:
+reading commit by commit is still reading the review at that head. `CarryOverViewed` is how a
+re-review copies flags onto a new head, and it marks nothing - nothing was read there.
+`RecordReviewSubmitted` marks the review's pass, scope or not.
 
 A corrupt state file is logged and treated as a fresh start - but said out loud, "because everything
 the reader recorded here is about to look like a first pass that never happened".
