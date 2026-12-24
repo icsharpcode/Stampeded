@@ -14,7 +14,8 @@ namespace Stampeded;
 /// Renders the window to a PNG when a trigger file appears. Wayland compositors block
 /// external tools from reading an XWayland window's pixels, so "take a screenshot of the
 /// app" is only reliable from inside the app. Trigger: write the target PNG path into
-/// <c>/tmp/stampeded-screenshot-request</c>; the file is consumed on capture.
+/// <c>/tmp/stampeded-screenshot-request</c>; the file is consumed on capture. Only a
+/// process started with <c>STAMPEDED_HARNESS=1</c> listens at all.
 ///
 /// The same path in every instance, which is what makes a second window a problem: any of
 /// them may pick a request up, and a request that drives the wrong window drives whoever is
@@ -154,8 +155,16 @@ static class ScreenshotWatcher
 			as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
 			?.Windows.Reverse() ?? [];
 
+	/// <summary>The environment variable that turns the harness on.</summary>
+	const string Switch = "STAMPEDED_HARNESS";
+
 	public static void Attach(Window mainWindow)
 	{
+		// Off unless asked for. The trigger files sit in a directory every local process and
+		// every other account on the machine can write to, and a request presses any button
+		// in the window - Merge and Push among them.
+		if (Environment.GetEnvironmentVariable(Switch) != "1")
+			return;
 		CliLog.Write("app", $"screenshot requests: {TriggerFile} (any window) or {OwnTriggerFile} (this one)");
 		var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 		timer.Tick += (_, _) => {

@@ -74,6 +74,8 @@ if ($Start) {
 	if ($Pr) { $arguments += '--pr', $Pr }
 	# The harness names its trigger file /tmp/..., which on Windows is \tmp on the drive of
 	# the working directory - so the app is started from a known one.
+	# The app takes harness requests only when started with this.
+	$env:STAMPEDED_HARNESS = '1'
 	$app = Start-Process $exe -ArgumentList $arguments -WorkingDirectory $repo -PassThru
 	Set-Content $pidFile $app.Id
 	Write-Host "Started, pid $($app.Id). Give a review time to load before the first shot."
