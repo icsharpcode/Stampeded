@@ -135,7 +135,17 @@
         </ListBox.ContextMenu>
       </ListBox>
     </DockPanel>
-    <DockPanel Grid.Column="2">
+    <!-- An app started outside any repository has nothing to put in the other two columns.
+         What takes their place is why, and what to do about it. -->
+    <StackPanel Grid.Column="2" Grid.ColumnSpan="3" MaxWidth="560" Spacing="8"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                IsVisible="{Binding NoRepository, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Text="No repository open" FontSize="18" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding NoRepository}" TextWrapping="Wrap" />
+      <TextBlock TextWrapping="Wrap" Opacity="0.75"
+                 Text="Choose one under Repositories, or use Open Repository... or Open from URL... below that list." />
+    </StackPanel>
+    <DockPanel Grid.Column="2" IsVisible="{Binding NoRepository, Converter={x:Static ObjectConverters.IsNull}}">
       <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="*,Auto">
         <Panel Classes="headtitle">
           <TextBlock Classes="colhead" Margin="0" Text="{Binding State.PrColumnHeader}" />
@@ -276,7 +286,7 @@
         </Panel>
       </Panel>
     </DockPanel>
-    <DockPanel Grid.Column="4">
+    <DockPanel Grid.Column="4" IsVisible="{Binding NoRepository, Converter={x:Static ObjectConverters.IsNull}}">
       <TextBlock DockPanel.Dock="Bottom" Margin="2,4,0,0" FontSize="12" Opacity="0.75"
                  TextWrapping="Wrap" Text="{Binding State.RefsStatus}"
                  IsVisible="{Binding State.RefsStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

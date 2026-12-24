@@ -32,6 +32,12 @@ public sealed record ReferenceItem(string RelPath, int Line, string Preview, boo
 public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 {
 	public string RepoPath { get; } = repoPath;
+
+	/// <summary>Why there is no repository under this workspace, when the app was started
+	/// outside one; null in every other case. <see cref="RepoPath"/> is then only the folder
+	/// the app was started in, and the start page shows this instead of its lists.</summary>
+	public string? NoRepository { get; init; }
+
 	public GitService Git { get; } = new(repoPath) { IgnoreWhitespace = IgnoreWhitespacePreference.Enabled };
 
 	/// <summary>Whichever host this repository's pull requests live on, decided once from

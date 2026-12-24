@@ -279,9 +279,17 @@ public class StartDocumentViewModel : Document
 		// review here turns out to be; any other language pays its own load once.
 		Task.Run(() => Editor.SyntaxPainter.For("warm.cs")?.Paint("class C { void M() { } }").Count())
 			.HandleExceptions();
-		LoadStartPageAsync(lifetimeCts.Token).HandleExceptions();
-		PrList.LoadAsync(lifetimeCts.Token).HandleExceptions();
+		// Without a repository neither list is shown, and reading them would only be git
+		// failing a dozen times over to say what the page already says once.
+		if (NoRepository is null)
+		{
+			LoadStartPageAsync(lifetimeCts.Token).HandleExceptions();
+			PrList.LoadAsync(lifetimeCts.Token).HandleExceptions();
+		}
 	}
+
+	/// <summary>Why the page has no repository to list anything of, or null when it has one.</summary>
+	public string? NoRepository => workspace.NoRepository;
 
 	public void Activate()
 	{

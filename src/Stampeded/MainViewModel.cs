@@ -144,16 +144,24 @@ public partial class MainViewModel : ObservableObject
 	/// name the host.</summary>
 	public string HostName => App.Workspace?.HostName ?? "GitHub";
 
-	public MainViewModel()
+	/// <summary>False for the window an app started outside any repository opens on: the
+	/// folder under it is only where the app happened to be started, which is neither a recent
+	/// repository nor something to put in the title as one.</summary>
+	readonly bool hasRepository;
+
+	/// <param name="noRepository">Why there is no repository to open, or null when there is one.</param>
+	public MainViewModel(string? noRepository = null)
 	{
+		hasRepository = noRepository is null;
 		// Before anything reads the list. Both views that show it - this menu and the start
 		// page - snapshot it while this constructor runs, so a repository recorded at the end
 		// of it was missing from both until the next start.
 		// The popups are scaled by a transform of their own, which the property setter keeps in
 		// step - but nothing set it, so a remembered zoom has to hand it over here.
 		ZoomState.Set(Zoom);
-		RecentRepos.Record(Program.RepoPath);
-		var workspace = new ReviewWorkspace(Program.RepoPath, Program.Host);
+		if (hasRepository)
+			RecentRepos.Record(Program.RepoPath);
+		var workspace = new ReviewWorkspace(Program.RepoPath, Program.Host) { NoRepository = noRepository };
 		Busy = workspace.Busy;
 		App.Workspace = workspace;
 		var factory = new StampededDockFactory(workspace);
@@ -220,7 +228,7 @@ public partial class MainViewModel : ObservableObject
 
 	void UpdateTitle()
 	{
-		string repo = $"{Path.GetFileName(Program.RepoPath)}  ({Program.RepoPath})";
+		string repo = hasRepository ? $"{Path.GetFileName(Program.RepoPath)}  ({Program.RepoPath})" : "no repository";
 		WindowTitle = App.Workspace switch {
 			{ CurrentPr: { } pr } => $"Stampeded!  -  {repo}  -  PR #{pr.Number}",
 			{ LocalRange: { } range } => $"Stampeded!  -  {repo}  -  {range.Head}",
