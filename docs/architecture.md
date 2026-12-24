@@ -120,6 +120,7 @@ All optional.
 | `STAMPEDED_PYTHON_LSP` / `STAMPEDED_CSHARP_LSP` | a server command line to use instead of the search |
 | `STAMPEDED_PYTHON_PATH` | the interpreter, for an environment none of the usual places would find |
 | `STAMPEDED_LSP_TRACE=1` | log every request with what came back, and ask the server for trace-level logging. **This is the thing to turn on when a review reads a language on one machine and not on another.** |
+| `STAMPEDED_HARNESS=1` | listen for screenshot and input requests (`ScreenshotWatcher`). Off otherwise: a request can press any button in the window, and the trigger file is writable by every local process |
 | `OPENSSL_ENABLE_SHA1_SIGNATURES=1` | required by the local OpenSSL setup; set process-wide by `Program.Main`, and needed on the command line for `dotnet` |
 
 ## Tech stack
@@ -177,7 +178,8 @@ macos-latest, uploading the TRX files as artifacts.
 ## Verifying UI changes
 
 The app screenshots itself when a trigger file appears, because Wayland blocks external capture of
-its window: write the target PNG path into `/tmp/stampeded-screenshot-request`, optionally followed
+its window - but only when started with `STAMPEDED_HARNESS=1`. Write the target PNG path into
+`/tmp/stampeded-screenshot-request`, optionally followed
 by command lines. See the command table in [ui.md](ui.md). Only one instance can serve a request, so
 shut down extra instances first.
 

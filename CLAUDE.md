@@ -215,7 +215,9 @@ script `merge.tool` so a conflicted rebase runs without anything interactive.
 ## Verifying UI changes
 
 The app screenshots itself when a trigger file appears, because Wayland blocks external capture
-of its window: write the target PNG path into `/tmp/stampeded-screenshot-request`, optionally
+of its window - but only when it was started with `STAMPEDED_HARNESS=1`, since a request can
+press any button in the window and the trigger file is writable by every local process. Write
+the target PNG path into `/tmp/stampeded-screenshot-request`, optionally
 followed by command lines (`goto:<path>:<line>`, `pane:<id>`, `commit-scope`, `overview`, `sbs`,
 `press:<x>,<y>[:<modifiers>]` / `release:...`, `context:<x>,<y>`, `tooltip:<x>,<y>`, `wheel:<x>,<y>:<delta>`,
 `folder:<path>|cancel`,

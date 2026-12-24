@@ -573,6 +573,9 @@ appear as a gesture next to a command. **Editing a gesture means editing three p
 
 ## ScreenshotWatcher - the harness protocol
 
+Off unless the process was started with `STAMPEDED_HARNESS=1`: a request can press any button in
+the window, Merge and Push included, and `/tmp` is writable by every local process and account.
+
 A 1 s `DispatcherTimer` polling two files: `/tmp/stampeded-screenshot-request` (any instance) and
 `/tmp/stampeded-screenshot-request.<pid>` (this instance only, reported in the log at startup). The
 own file wins.
