@@ -23,9 +23,38 @@ internal static class Program
 	/// <summary>A git revision or range to open from the startup repository.</summary>
 	public static string? StartupRevision { get; private set; }
 
+	const string Usage = """
+		Usage: {0} [-C <repository>] [--pr <number>] [<repository> | <revision>]
+
+		Opens a repository for review: the one named, or the one in the current directory.
+
+		  <repository>      a directory - the git repository to open
+		  <revision>        anything that is not a directory - a commit or branch, reviewed
+		                    against the default branch, or a range such as main..HEAD
+		  -C <repository>   the repository to open, for use together with a revision
+		  --pr <number>     open this pull request once the window is up
+		  -h, --help        print this and exit
+
+		Environment switches are listed in docs/architecture.md.
+		""";
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	static extern bool AttachConsole(int processId);
+
 	[STAThread]
 	public static void Main(string[] args)
 	{
+		// Before anything else: an option nobody handled used to be ignored, so asking for
+		// help opened a window on whatever the current directory was and said nothing.
+		if (args.Any(a => a is "-h" or "--help" or "-?" or "/?"))
+		{
+			// A Windows GUI executable starts without a console even from a shell. The
+			// parent's (-1) is where the text has to go; redirected output needs no console.
+			if (OperatingSystem.IsWindows())
+				AttachConsole(-1);
+			Console.WriteLine(Usage, Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "Stampeded");
+			return;
+		}
 		Console.CancelKeyPress += (_, e) => {
 			e.Cancel = true;
 			App.Workspace?.Shutdown();
