@@ -137,13 +137,13 @@ sealed class SideBySidePane
 			HoverLog($"hover({side}): semantics are {semantics?.State.ToString() ?? "not loaded"}");
 			return;
 		}
-		if (await semantics.GetPositionAsync(relPath, blobLine, position.Column, CancellationToken.None) is not { } offset)
+		if (await semantics.GetPositionAsync(relPath, blobLine, position.Column, App.SessionToken) is not { } offset)
 		{
 			HoverLog($"hover({side}): {relPath}:{blobLine} is not a line the compilation has");
 			return;
 		}
 		if (await Stampeded.Editor.QuickInfoView.TextAtAsync(
-			semantics, relPath, offset, CancellationToken.None) is not { Length: > 0 } text)
+			semantics, relPath, offset, App.SessionToken) is not { Length: > 0 } text)
 		{
 			HoverLog($"hover({side}): nothing to say about {relPath}:{blobLine},{position.Column}");
 			return;
@@ -223,7 +223,7 @@ sealed class SideBySidePane
 		var expectedTags = tags;
 		// Token positions are offsets into the text they were computed from; against any
 		// other revision of the file they paint the wrong spans.
-		if (await semantics.GetDocumentTextAsync(relPath, CancellationToken.None) is not { } loaded
+		if (await semantics.GetDocumentTextAsync(relPath, App.SessionToken) is not { } loaded
 			|| !string.Equals(
 				loaded.ReplaceLineEndings("\n").TrimEnd('\n'),
 				pairText.ReplaceLineEndings("\n").TrimEnd('\n'),
@@ -231,7 +231,7 @@ sealed class SideBySidePane
 		{
 			return;
 		}
-		var tokens = await semantics.GetSemanticTokensAsync(relPath, CancellationToken.None);
+		var tokens = await semantics.GetSemanticTokensAsync(relPath, App.SessionToken);
 		if (!ReferenceEquals(expectedTags, tags))
 			return; // the pane was pointed at another document while we computed
 

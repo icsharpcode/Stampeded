@@ -99,7 +99,7 @@ public partial class StructurePaneViewModel : Tool
 		var (sideText, _) = vm.Model.GetSideText(oldSide);
 		if (sideText.Length == 0)
 			return;
-		var outline = await provider.GetOutlineAsync(relPath, sideText, CancellationToken.None);
+		var outline = await provider.GetOutlineAsync(relPath, sideText, App.SessionToken);
 		// The reader may have moved on while a language server was answering.
 		if (currentPath != vm.File.Path)
 			return;
