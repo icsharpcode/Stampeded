@@ -256,7 +256,7 @@
           <!-- What a failed open leaves in place of the checklist, until it is dismissed. -->
           <StackPanel Spacing="10" IsVisible="{Binding StartPage.State.PrepareFailed, FallbackValue=False}">
             <TextBlock FontWeight="SemiBold" FontSize="14" Foreground="#F85149"
-                       Text="The review could not be opened" />
+                       Text="{Binding StartPage.State.PrepareErrorTitle}" />
             <SelectableTextBlock Text="{Binding StartPage.State.PrepareError}" TextWrapping="Wrap" FontSize="13" />
             <TextBlock Text="Nothing was opened. The Log pane has the command that failed."
                        Opacity="0.7" FontSize="12" TextWrapping="Wrap" />

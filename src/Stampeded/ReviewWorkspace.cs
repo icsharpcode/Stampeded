@@ -447,7 +447,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
-			AbandonHalfOpenedReview();
+			AbandonHalfOpenedReview($"{baseRef}..{headRef}", ex);
 			throw;
 		}
 		ComputeChurnAsync().HandleExceptions();
@@ -554,7 +554,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
-			AbandonHalfOpenedReview();
+			AbandonHalfOpenedReview($"PR #{number}", ex);
 			throw;
 		}
 		ComputeChurnAsync().HandleExceptions();
@@ -1906,10 +1906,15 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// loaded behind them - so neither can be left on screen. Closing is the one state that
 	/// describes what the reader has: no review, and the start page to pick one from.
 	/// </summary>
-	void AbandonHalfOpenedReview()
+	void AbandonHalfOpenedReview(string what, Exception failure)
 	{
 		CliLog.Write("action", "open failed part-way; closing what it left behind");
 		CloseReview();
+		// Said here and not left to whoever asked for the open: a reload, a rebase or a
+		// startup argument asks too, and none of them has anywhere to say it. The reader is
+		// about to be looking at the start page and has to be told why.
+		string reason = failure is ToolFailedException tool ? ExternalTool.Explain(tool) : failure.Message;
+		StartPage?.ShowFailure(Stampeded.Documents.StartDocumentViewModel.OpenFailedTitle, $"Could not open {what}: {reason}");
 	}
 
 	async Task CleanupReviewWorktreesAsync(string? headSha, string? baseSha, CancellationToken ct)

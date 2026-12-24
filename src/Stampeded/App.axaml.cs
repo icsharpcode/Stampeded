@@ -337,7 +337,9 @@ public class App : Application
 		{
 			string reason = ex is ToolFailedException failure ? ExternalTool.Explain(failure) : ex.Message;
 			CliLog.Write("error", $"startup revision {revision} failed: {reason}");
-			workspace.PostStatus($"Could not open startup revision {revision}: {reason}");
+			string message = $"Could not open startup revision {revision}: {reason}";
+			workspace.PostStatus(message);
+			workspace.StartPage?.ShowFailure(Documents.StartDocumentViewModel.OpenFailedTitle, message);
 		}
 	}
 

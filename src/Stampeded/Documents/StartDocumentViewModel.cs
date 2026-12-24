@@ -167,6 +167,11 @@ public sealed partial class StartState : ObservableObject
 	[NotifyPropertyChangedFor(nameof(PrepareFailed))]
 	string prepareError = "";
 
+	/// <summary>The heading over <see cref="PrepareError"/>: a review that would not open is
+	/// the usual failure and not the only one.</summary>
+	[ObservableProperty]
+	string prepareErrorTitle = StartDocumentViewModel.OpenFailedTitle;
+
 	public bool PrepareFailed => PrepareError.Length > 0;
 
 	[ObservableProperty]
@@ -1208,6 +1213,7 @@ public class StartDocumentViewModel : Document
 				Activate();
 				openOverviewWhenReady = false;
 				string reason = ex is ToolFailedException failure ? ExternalTool.Explain(failure) : ex.Message;
+				State.PrepareErrorTitle = OpenFailedTitle;
 				State.PrepareError = $"Could not open {what}: {reason}";
 				State.Status = State.PrepareError;
 				// The error is drawn inside the preparation overlay, which is visible only while
@@ -1216,6 +1222,21 @@ public class StartDocumentViewModel : Document
 				State.IsPreparing = true;
 			}
 		}
+	}
+
+	public const string OpenFailedTitle = "The review could not be opened";
+
+	/// <summary>
+	/// Puts a failure over the window with its reason, until it is dismissed. For what ends a
+	/// review or keeps one from starting: a line in the log, or a status text the next message
+	/// replaces, leaves the reader looking at a start page with no idea why they are on it.
+	/// </summary>
+	public void ShowFailure(string title, string message)
+	{
+		State.PrepareErrorTitle = title;
+		State.PrepareError = message;
+		State.Status = message;
+		State.IsPreparing = true;
 	}
 
 	/// <summary>Takes down the overlay a failed open left its reason on.</summary>

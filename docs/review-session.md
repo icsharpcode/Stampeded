@@ -30,6 +30,14 @@ ever appears.
 `Program.RepoPath` and `Program.Host` are mutable statics: "Open Repository" changes both at
 runtime. They are a property of the repository, so they sit together.
 
+**A failure that ends a review, or keeps one from starting, is said over the window.**
+`StartDocumentViewModel.ShowFailure(title, message)` raises the overlay the start page already used
+for its own failed opens. `AbandonHalfOpenedReview` calls it, so a reload, a rebase or a startup
+argument that fails part-way reports the reason on the start page it returns to, whoever asked.
+What is not fatal and nobody handled reaches `GlobalExceptionHandler.Show`, which writes the log and
+posts a status line - not a dialog, since a refresh failing every few seconds while the network is
+away must not stack windows.
+
 ## MainViewModel
 
 `MainViewModel` (`src/Stampeded/MainViewModel.cs`) is the window's view model, and it is small on
