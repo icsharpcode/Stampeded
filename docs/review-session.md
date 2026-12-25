@@ -15,7 +15,9 @@ order, and the order matters:
 2. `MSBuildLocator.RegisterDefaults()`. Must run before any Roslyn workspace assembly loads, or
    MSBuild resolves the wrong assemblies (see the `Microsoft.Build.Framework`
    `ExcludeAssets="runtime"` note in `Directory.Build.props`, guarding MSBL001).
-3. Argument parsing: `--pr N` sets `Program.AutoOpenPr`; the first non-option argument that is not
+3. Argument parsing: `-h` / `--help` prints the usage and exits before anything else starts (on
+   Windows after attaching to the parent's console, since a GUI executable has none). `--pr N`
+   sets `Program.AutoOpenPr`; the first non-option argument that is not
    the value of `--pr` becomes `Program.RepoPath`. (The exclusion is a real bug fix: `--pr 4013
    /path/to/repo` used to take `4013` as the path.)
 4. `Program.Host = PullRequestHosts.ForAsync(RepoPath)` - blocked on synchronously, deliberately:
