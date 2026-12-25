@@ -98,7 +98,7 @@
       <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="*,Auto">
         <Panel Classes="headtitle">
           <TextBlock Classes="colhead" Margin="0" Text="Repositories" />
-          <TextBox x:Name="RecentFilterBox" Classes="filter" KeyDown="OnFilterKeyDown" PlaceholderText="Filter repositories"
+          <TextBox x:Name="RecentFilterBox" Classes="filter clearButton" KeyDown="OnFilterKeyDown" PlaceholderText="Filter repositories"
                    Text="{Binding State.RecentFilter}"
                    IsVisible="{Binding #RecentFilterToggle.IsChecked}" />
         </Panel>
@@ -139,7 +139,7 @@
       <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="*,Auto">
         <Panel Classes="headtitle">
           <TextBlock Classes="colhead" Margin="0" Text="{Binding State.PrColumnHeader}" />
-          <TextBox x:Name="PrFilterBox" Classes="filter" KeyDown="OnFilterKeyDown" PlaceholderText="Filter pull requests"
+          <TextBox x:Name="PrFilterBox" Classes="filter clearButton" KeyDown="OnFilterKeyDown" PlaceholderText="Filter pull requests"
                    Text="{Binding State.PrFilter}"
                    IsVisible="{Binding #PrFilterToggle.IsChecked}" />
         </Panel>
@@ -292,7 +292,7 @@
                           IsCheckedChanged="OnRefKindChanged"
                           ToolTip.Tip="Review a stash as the diff between the commit it was taken on and the stashed state" />
           </StackPanel>
-          <TextBox x:Name="BranchFilterBox" Classes="filter" KeyDown="OnFilterKeyDown" PlaceholderText="Filter branches"
+          <TextBox x:Name="BranchFilterBox" Classes="filter clearButton" KeyDown="OnFilterKeyDown" PlaceholderText="Filter branches"
                    Text="{Binding State.BranchFilter}"
                    IsVisible="{Binding #BranchFilterToggle.IsChecked}" />
         </Panel>
@@ -352,8 +352,6 @@
         <ListBox.ContextMenu>
           <ContextMenu>
             <MenuItem Header="Open Review (double-click)" Click="OnBranchOpen" />
-            <MenuItem Header="Copy Branch Name" Click="OnCopyBranchName"
-                      IsVisible="{Binding !State.ShowStashes}" />
             <MenuItem Header="Create Branch from Stash..." Click="OnCreateBranchFromStash"
                       IsVisible="{Binding State.ShowStashes}" />
             <MenuItem Header="Drop Stash" Click="OnDropStash"

@@ -673,10 +673,43 @@ window nobody can see cannot be dragged back.
 
 ### BusyTracker
 
-Thread-safe reference-counted activity tracker; `Begin(label)` returns an `IDisposable`. Publishes
-`Text` (labels joined with `·`), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always
+Thread-safe activity tracker; `Begin(label)` returns an `IDisposable`. Publishes `Activities` (one
+`BusyActivity` per thing going on), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always
 marshalled to the UI thread. The Merge Queue pane deliberately reuses `SpinnerFrame` for its own row
 spinners rather than running a second clock.
+
+**The busy bar is also where work is stopped.** An activity that says how gets a Cancel button
+beside its label, and there are two ways to say it:
+
+- `Begin(label, cancel)` - an action, for work that already runs under a token source of its
+  own (`cts.Cancel` of an opening review, the Tests pane's run).
+- `Begin(label, ct, out token)` - a token source linked to `ct`, made and disposed with the
+  scope. The work runs on `token`; in the `catch (OperationCanceledException)` that follows,
+  **`ct` still being uncancelled is what says the reader stopped it**, as opposed to the review
+  going away. That catch is not optional: it puts the pane back into a state that says what was
+  left undone (`"Fetch stopped before it finished."`, generated sources reading `stopped`, C#
+  falling back to syntax only), because a cancelled load otherwise leaves a checklist spinning
+  for an answer that is no longer coming.
+
+What gets no Cancel, on purpose:
+
+- **Requests to the host that cannot be taken back** - a merge, marking ready, a server-side
+  rebase, queueing. Killing `gh` does not un-send the request, and the pane would report as
+  stopped something that then happens.
+- **Deleting a directory tree.** `DirectoryTree.DeleteAsync` takes no token: a checkout deleted
+  halfway still looks like one. Several are cancelled *between* them (`WorktreeManager.PruneAsync`).
+- **Moving a ref.** A pull is cancellable while it fetches and not while it fast-forwards.
+
+A cancelled command is killed with its process tree (CliWrap) and logged as `-> cancelled after N
+ms`. Whatever it may have left half-written is the canceller's to clean up, next to the call: a
+cancelled `git worktree add` deletes the directory, a cancelled clone likewise, a cancelled rebase
+in the reader's own checkout runs `git rebase --abort` there.
+
+**Nothing that walks or deletes a tree runs on the UI thread.** `ExternalTool.RunAsync` moves only
+the process to the thread pool; the continuation is back on the UI thread, and so is everything a
+method does before its first await. A recursive enumeration, a delete, or a parse of files a build
+wrote goes into `Task.Run` where it is written (`DirectoryTree.DeleteAsync`, the TRX collection in
+`TestService.RunAsync`, `RunPaneViewModel.ProjectsIn`, `GeneratedSources.Collect`).
 
 ## Every pane
 
@@ -701,6 +734,28 @@ spinners rather than running a second clock.
 
 `PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` used by both the Explorer and
 the Overview, marking the one in use with `•` and enabling only the available ones.
+
+### Copying what a row names - CopyMenu
+
+Whatever names something can be copied from wherever it is shown: a commit's hash, a branch, a pull
+request's number and link, a file's names, a remote's address. No view writes its own `Copy ...`
+items. `CopyMenu.Register()` (called from `App`) puts one tunnelling class handler on
+`ContextRequested` for every `TopLevel`; it walks from the control under the pointer up to the
+control whose context menu is about to open, and asks `CopyMenu.For(dataContext)` what the first
+data context on the way offers.
+
+- **A new row type gets its items in `CopyMenu.For`** - one `switch` arm, keyed on the row's type.
+  The same row in two lists (a `CommitRow` in Commits and in History) offers the same there.
+- **The items join the menu the control already has**, after a separator, tagged so the next
+  opening can remove them again - a list's `ContextMenu` is one object for all its rows. Where the
+  control has no menu, the items are the menu.
+- **The search stops at the menu's owner**: the file tree's menu is about files, not about the
+  review the tree sits in. It also stops at anything with a `ContextFlyout` - a `TextBox` and a
+  `SelectableTextBlock` already copy - and inside a menu or popup.
+- **The text is asked for on click** (`CopyItem.Text` is a `Func<Task<string?>>`), because a pull
+  request's link is a question to the host and a remote's address one to git.
+- The Explorer, the Overview and the Review document stand for the review as a whole and offer its
+  facts: pull request, branches or revisions, head and base hashes, remote, repository and worktree.
 
 ## Things that will bite a maintainer
 

@@ -68,23 +68,6 @@ public partial class PrFilesPaneView : UserControl
 			entry.IsViewed = !entry.IsViewed;
 	}
 
-	void OnContextMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
-	{
-		var target = CopyTarget;
-		bool hasTarget = target is not null;
-		CopyFileNameItem.IsEnabled = hasTarget;
-		CopyPathItem.IsEnabled = hasTarget;
-		CopyRelativePathItem.IsEnabled = hasTarget;
-	}
-
-	FilePathCopyTarget? CopyTarget => SelectedNode is { } node ? PathCopy.ForRelative(node.RelativePath) : null;
-
-	void OnCopyFileName(object? sender, RoutedEventArgs e) => PathCopy.CopyFileName(this, CopyTarget);
-
-	void OnCopyPath(object? sender, RoutedEventArgs e) => PathCopy.CopyPath(this, CopyTarget);
-
-	void OnCopyRelativePath(object? sender, RoutedEventArgs e) => PathCopy.CopyRelativePath(this, CopyTarget);
-
 	/// <summary>Selects and reveals the row for a repo-relative path, if listed.</summary>
 	public void RevealFile(string relPath)
 	{

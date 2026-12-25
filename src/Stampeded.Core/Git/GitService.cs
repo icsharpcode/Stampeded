@@ -845,53 +845,45 @@ public sealed class GitService(string repoPath)
 	}
 
 	/// <summary>
-	/// Removes a worktree, falling back to deleting the directory when git will not do it.
-	/// `git worktree remove` rejects any worktree containing submodules outright - the check
-	/// runs before --force is even consulted, so there is no flag that gets past it, and a
-	/// repository with a submodule could otherwise never have a worktree removed here.
+	/// Removes a worktree: its directory, then git's record of it.
 	///
-	/// The fallback establishes for itself what git would have enforced: the worktree has to
-	/// be clean, submodules included, or nothing is deleted.
+	/// Git is not asked to delete the directory. `git worktree remove` walks the tree itself,
+	/// and what it does at a junction depends on which git it is - one that takes a junction
+	/// for a directory deletes whatever the junction leads to, which for a worktree that was
+	/// built in is the build tool's shared output and install. <see cref="DirectoryTree.Delete"/>
+	/// takes every link out as a link first. It also has no rule against submodules, which
+	/// `git worktree remove` refuses outright, before --force is even consulted.
+	///
+	/// What git would have enforced is established here instead, the way git establishes it:
+	/// the worktree has to be clean, submodules included, or nothing is deleted.
 	/// </summary>
 	async Task RemoveWorktreeAsync(string path, CancellationToken ct)
 		=> await RemoveWorktreeAsync(path, force: false, ct);
 
 	async Task RemoveWorktreeAsync(string path, bool force, CancellationToken ct)
 	{
-		try
+		// A worktree whose directory is already gone has nothing to check and nothing to
+		// delete; only its record is left.
+		if (Directory.Exists(path))
 		{
-			if (force)
-				await RunAsync(ct, "worktree", "remove", "--force", path);
-			else
-				await RunAsync(ct, "worktree", "remove", path);
-			return;
+			if (!force)
+			{
+				string status = await ExternalTool.RunAsync(
+					"git", ["status", "--porcelain", "--ignore-submodules=none"], path, ct);
+				if (status.Trim().Length > 0)
+				{
+					throw new DirtyWorktreeException(path,
+						$"'{path}' contains modified or untracked files, and deleting it would delete them. "
+						+ "Nothing was deleted.");
+				}
+			}
+			await DirectoryTree.DeleteAsync(path);
 		}
-		catch (ToolFailedException ex) when (!force && IsDirtyWorktreeFailure(ex))
-		{
-			throw new DirtyWorktreeException(path, ex.Message);
-		}
-		catch (ToolFailedException ex) when (ex.StdErr.Contains("submodules", StringComparison.Ordinal))
-		{
-		}
-		string status = await ExternalTool.RunAsync(
-			"git", ["status", "--porcelain", "--ignore-submodules=none"], path, ct);
-		if (!force && status.Trim().Length > 0)
-		{
-			throw new DirtyWorktreeException(path,
-				$"'{path}' contains modified or untracked files. It holds submodules, so git will not "
-				+ "remove it and it would have to be deleted outright - which is not something to do "
-				+ "to uncommitted work. Nothing was deleted.");
-		}
-		Directory.Delete(path, recursive: true);
 		// The worktree's administrative entry outlives the directory, and the branch stays
-		// checked out as far as git is concerned until it is gone.
-		await RunAsync(ct, "worktree", "prune");
+		// checked out as far as git is concerned until it is gone - also when the caller
+		// has lost interest since the directory went.
+		await RunAsync(CancellationToken.None, "worktree", "prune");
 	}
-
-	static bool IsDirtyWorktreeFailure(ToolFailedException ex)
-		=> ex.StdErr.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase)
-			|| ex.StdOut.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase)
-			|| ex.Message.Contains("contains modified or untracked files", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Local branches, most recently committed first.</summary>
 	public async Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(CancellationToken ct = default)
@@ -999,27 +991,34 @@ public sealed class GitService(string repoPath)
 			}
 			return new RebaseResult(before, checkout?.Path, RebaseOutcome.Rebased, dir);
 		}
+		catch (OperationCanceledException) when (checkout is not null)
+		{
+			// A scratch worktree takes the interrupted rebase with it when it is removed below.
+			// A checkout of the reader's own has to be put back where it was, and when that
+			// fails too the rebase stays in progress there for them to abort.
+			try
+			{
+				await ExternalTool.RunAsync("git", ["rebase", "--abort"], dir, CancellationToken.None);
+			}
+			catch (ToolFailedException e)
+			{
+				CliLog.WriteException("rebase", $"a cancelled rebase could not be aborted in {dir}", e);
+			}
+			throw;
+		}
 		finally
 		{
 			if (checkout is null && !leaveInPlace)
 			{
+				// A checkout left in a temporary directory forever is nobody's to find later.
+				// It not going away is not what the rebase has to report, though.
 				try
 				{
-					await RunAsync(CancellationToken.None, "worktree", "remove", "--force", dir);
+					await RemoveWorktreeAsync(dir, force: true, CancellationToken.None);
 				}
-				catch (ToolFailedException)
+				catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 				{
-					await RunAsync(CancellationToken.None, "worktree", "prune");
-					// Pruning deregisters the worktree; it does not remove the directory, and a
-					// checkout left in a temporary directory forever is nobody's to find later.
-					try
-					{
-						Directory.Delete(dir, recursive: true);
-					}
-					catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-					{
-						CliLog.WriteException("worktree", $"could not remove {dir}", e);
-					}
+					CliLog.WriteException("worktree", $"could not remove {dir}", e);
 				}
 			}
 		}
@@ -1218,10 +1217,14 @@ public sealed class GitService(string repoPath)
 			return new PullResult(PullOutcome.Diverged, target);
 		// Same constraint as a rebase: git allows a branch in one checkout at a time, and a
 		// checkout that has it has to move with it rather than be left behind.
-		if (await FindCheckoutAsync(branch, ct) is { } checkout)
-			await ExternalTool.RunAsync("git", ["merge", "--ff-only", target], checkout.Path, ct);
+		var checkout = await FindCheckoutAsync(branch, ct);
+		// Up to here a cancelled pull has only fetched. Moving the branch is not interrupted:
+		// a fast-forward killed halfway leaves a checkout between two commits.
+		ct.ThrowIfCancellationRequested();
+		if (checkout is not null)
+			await ExternalTool.RunAsync("git", ["merge", "--ff-only", target], checkout.Path, CancellationToken.None);
 		else
-			await RunAsync(ct, "branch", "--force", branch, target);
+			await RunAsync(CancellationToken.None, "branch", "--force", branch, target);
 		return new PullResult(PullOutcome.FastForwarded, target);
 	}
 
@@ -1375,13 +1378,18 @@ public sealed class GitService(string repoPath)
 			return;
 		try
 		{
-			await RunAsync(CancellationToken.None, "worktree", "remove", "--force", operation.WorkingDirectory);
+			await RemoveWorktreeAsync(operation.WorkingDirectory, force: true, CancellationToken.None);
 		}
-		catch (ToolFailedException)
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 		{
-			await RunAsync(CancellationToken.None, "worktree", "prune");
+			CliLog.WriteException("worktree", $"could not remove {operation.WorkingDirectory}", e);
 		}
 	}
+
+	/// <summary>The address of the remote this repository fetches from and pushes to. Fails,
+	/// with git's reason, when there is no remote to name.</summary>
+	public async Task<string> GetRemoteUrlAsync(CancellationToken ct = default)
+		=> (await RunAsync(ct, "remote", "get-url", await GetRemoteAsync(ct))).Trim();
 
 	/// <summary>The account the remote belongs to on GitHub, or null when there is no remote or
 	/// it is not a GitHub one. This is who the local branches belong to: they are pushed to
@@ -1391,8 +1399,7 @@ public sealed class GitService(string repoPath)
 	{
 		try
 		{
-			string url = (await RunAsync(ct, "remote", "get-url", await GetRemoteAsync(ct))).Trim();
-			return GitHub.GitHubUrl.TryParse(url, out string owner, out _, out _) ? owner : null;
+			return GitHub.GitHubUrl.TryParse(await GetRemoteUrlAsync(ct), out string owner, out _, out _) ? owner : null;
 		}
 		catch (Infra.ToolFailedException)
 		{

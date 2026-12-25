@@ -577,7 +577,7 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			return;
 		string previous = baseline.Head;
 		string baselineName = baseline.Kind == PassBaselineKind.Commit ? "the chosen commit" : "your last pass";
-		using var busy = workspace.Busy.Begin($"Diffing against {baselineName}");
+		using var busy = workspace.Busy.Begin($"Diffing against {baselineName}", CancellationToken.None, out var ct);
 		IReadOnlyList<string> replayConflicts = sinceLastPassTree?.Head == previous
 			? sinceLastPassConflicts
 			: [];
@@ -587,7 +587,7 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			sinceLastPassConflicts = [];
 			try
 			{
-				var replay = await workspace.Git.ReplayTreeAsync(range.Base, previous, baseline.Base);
+				var replay = await workspace.Git.ReplayTreeAsync(range.Base, previous, baseline.Base, ct);
 				replayConflicts = replay.ConflictedPaths;
 				if (replay.Tree is { } replayed)
 				{
@@ -599,6 +599,13 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			{
 				workspace.PostStatus($"Rebase-diff failed: {ExternalTool.Explain(ex)} "
 					+ "See the Log pane for command output and conflict details.");
+				return;
+			}
+			catch (OperationCanceledException)
+			{
+				// Only the replay can be stopped: it is the one step here whose length depends
+				// on how much history lies between the two passes, and nothing has changed yet.
+				workspace.PostStatus($"Stopped diffing against {baselineName}; the review is as it was.");
 				return;
 			}
 		}

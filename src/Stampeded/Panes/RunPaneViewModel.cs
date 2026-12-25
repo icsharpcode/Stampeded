@@ -49,20 +49,49 @@ public class RunPaneViewModel : Tool
 	public RunPaneViewModel(ReviewWorkspace workspace)
 	{
 		this.workspace = workspace;
-		workspace.ReviewChanged += () => Dispatcher.UIThread.Post(() => {
-			Projects.Clear();
-			DiscoverProjects();
-		});
-		workspace.SemanticsChanged += () => Dispatcher.UIThread.Post(DiscoverProjects);
+		workspace.ReviewChanged += () => Dispatcher.UIThread.Post(() => DiscoverProjectsAsync().HandleExceptions());
+		workspace.SemanticsChanged += () => Dispatcher.UIThread.Post(() => DiscoverProjectsAsync().HandleExceptions());
 		flushTimer.Tick += (_, _) => FlushOutput();
 	}
 
-	void DiscoverProjects()
+	/// <summary>The worktree <see cref="Projects"/> was read from. A review steps through
+	/// scopes and its semantics change state many times over one checkout, and each of those
+	/// is not a reason to walk it again - least of all a checkout with no project in it,
+	/// which an empty list cannot tell from one that was never looked at.</summary>
+	string? discoveredIn;
+
+	async Task DiscoverProjectsAsync()
 	{
-		if (Projects.Count > 0 || workspace.WorktreePath is not { } worktree || !Directory.Exists(worktree))
+		if (workspace.WorktreePath is not { } worktree)
+		{
+			// No review: nothing to run, and the next one starts from an empty list.
+			discoveredIn = null;
+			Projects.Clear();
 			return;
+		}
+		if (worktree == discoveredIn)
+			return;
+		discoveredIn = worktree;
+		// A walk of the whole checkout and a read of every project file in it: on the thread
+		// pool, since the checkout is as large as the repository is.
+		var (executables, libraries) = await Task.Run(() => ProjectsIn(worktree));
+		if (discoveredIn != worktree)
+			return;
+		Projects.Clear();
+		foreach (var project in executables.Concat(libraries))
+			Projects.Add(project);
+		if (State.SelectedProject is null || !Projects.Contains(State.SelectedProject))
+			State.SelectedProject = executables.FirstOrDefault();
+		if (Projects.Count > 0)
+			State.Status = $"{executables.Count} executable project(s) found in the worktree.";
+	}
+
+	static (List<string> Executables, List<string> Libraries) ProjectsIn(string worktree)
+	{
 		var executables = new List<string>();
 		var libraries = new List<string>();
+		if (!Directory.Exists(worktree))
+			return (executables, libraries);
 		foreach (var csproj in Directory.EnumerateFiles(worktree, "*.csproj", SearchOption.AllDirectories))
 		{
 			if (csproj.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
@@ -84,19 +113,15 @@ public class RunPaneViewModel : Tool
 			else
 				libraries.Add(relative);
 		}
-		foreach (var project in executables.OrderBy(p => p, StringComparer.Ordinal))
-			Projects.Add(project);
-		foreach (var project in libraries.OrderBy(p => p, StringComparer.Ordinal))
-			Projects.Add(project);
-		if (State.SelectedProject is null || !Projects.Contains(State.SelectedProject))
-			State.SelectedProject = executables.FirstOrDefault();
-		if (Projects.Count > 0)
-			State.Status = $"{executables.Count} executable project(s) found in the worktree.";
+		executables.Sort(StringComparer.Ordinal);
+		libraries.Sort(StringComparer.Ordinal);
+		return (executables, libraries);
 	}
 
 	public void ClearProjectsForNewReview()
 	{
 		Projects.Clear();
+		discoveredIn = null;
 	}
 
 	public void Run()
@@ -121,7 +146,7 @@ public class RunPaneViewModel : Tool
 
 	async Task RunCoreAsync(string worktree, string project, CancellationToken ct)
 	{
-		using var busy = workspace.Busy.Begin($"Running {Path.GetFileNameWithoutExtension(project)}");
+		using var busy = workspace.Busy.Begin($"Running {Path.GetFileNameWithoutExtension(project)}", () => runCts?.Cancel());
 		try
 		{
 			while (workspace.Semantics is { State: SemanticState.Restoring or SemanticState.Loading }
@@ -138,7 +163,7 @@ public class RunPaneViewModel : Tool
 				args.Add("--");
 				args.AddRange(State.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries));
 			}
-			var result = await Cli.Wrap("dotnet")
+			var command = Cli.Wrap("dotnet")
 				.WithArguments(args)
 				.WithWorkingDirectory(worktree)
 				.WithEnvironmentVariables(env => {
@@ -147,8 +172,9 @@ public class RunPaneViewModel : Tool
 				})
 				.WithValidation(CommandResultValidation.None)
 				.WithStandardOutputPipe(PipeTarget.ToDelegate(AppendOutput))
-				.WithStandardErrorPipe(PipeTarget.ToDelegate(AppendOutput))
-				.ExecuteAsync(ct);
+				.WithStandardErrorPipe(PipeTarget.ToDelegate(AppendOutput));
+			// Started on the thread pool for the reason ExternalTool.RunAsync gives.
+			var result = await Task.Run(async () => await command.ExecuteAsync(ct));
 			CliLog.Write("dotnet", $"run --project {project} -> exit {result.ExitCode}");
 			State.Status = $"Exited with code {result.ExitCode}.";
 		}

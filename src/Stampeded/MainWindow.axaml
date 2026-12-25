@@ -242,7 +242,24 @@
             BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="0,1,0,0">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="{Binding Busy.SpinnerFrame}" FontFamily="monospace" />
-        <TextBlock Text="{Binding Busy.Text}" Opacity="0.8" />
+        <ItemsControl ItemsSource="{Binding Busy.Activities}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="18" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:BusyActivity">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding Label}" Opacity="0.8" VerticalAlignment="Center" />
+                <Button Classes="tool" Content="Cancel" Padding="6,0" Click="OnCancelActivity"
+                        IsVisible="{Binding CanCancel}" VerticalAlignment="Center"
+                        ToolTip.Tip="Stop this. What it had finished stays; the status line says what was left undone." />
+                <TextBlock Text="stopping..." Opacity="0.6" VerticalAlignment="Center" IsVisible="{Binding Stopping}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </Border>
     <Panel>

@@ -374,7 +374,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var ct = cts.Token;
 		using var logTask = CliLog.BeginTask($"open local range {baseRef}..{headRef}");
 
-		using var busy = Busy.Begin($"Opening {baseRef}..{headRef}");
+		using var busy = Busy.Begin($"Opening {baseRef}..{headRef}", cts.Cancel);
 		CliLog.Write("action", $"open local range {baseRef}..{headRef}"
 			+ (prNumber is { } attached ? $" with PR #{attached}" : ""));
 		PrDetail? detail = null;
@@ -480,7 +480,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var cts = sessionCts = new CancellationTokenSource();
 		var ct = cts.Token;
 
-		using var busy = Busy.Begin($"Opening PR #{number}");
+		using var busy = Busy.Begin($"Opening PR #{number}", cts.Cancel);
 		CliLog.Write("action", $"open PR #{number}");
 		PrDetail detail;
 		string headSha, baseSha;
@@ -737,8 +737,8 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				+ $"({baseSha[..9]}) is a tree, and a checkout needs a commit");
 			return null;
 		}
-		using var busy = Busy.Begin("Checking out the base");
-		BaseWorktreePath = await Worktrees.GetOrCreateAsync(baseSha, ct);
+		using var busy = Busy.Begin("Checking out the base", ct, out var checkout);
+		BaseWorktreePath = await Worktrees.GetOrCreateAsync(baseSha, checkout);
 		return BaseWorktreePath;
 	}
 
@@ -792,19 +792,29 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				SetGeneratedStatus("no worktrees", done: true);
 				return;
 			}
+			// Two builds, minutes each on a large solution, for a part of the review plenty of
+			// changes do not have: the one step here a reader has reason to call off alone.
+			using var busy = Busy.Begin("Building both sides for generated sources", ct, out var build);
 			SetGeneratedStatus("building head...", done: false);
 			string? solution = BuildSolutionPreference.For(RepoPath);
-			await GeneratedSources.BuildAsync(head, solution, ct);
-			if (GeneratedSources.Collect(head).Count == 0)
+			await GeneratedSources.BuildAsync(head, solution, build);
+			// Walks of a tree that has just been built in, so not on the UI thread.
+			if ((await Task.Run(() => GeneratedSources.Collect(head), build)).Count == 0)
 			{
 				SetGeneratedStatus("no generators", done: true);
 				return;
 			}
 			SetGeneratedStatus("building base...", done: false);
-			await GeneratedSources.BuildAsync(baseTree, solution, ct);
-			var generated = await GeneratedSources.DiffAsync(baseTree, head, ct, IgnoreWhitespacePreference.Enabled);
+			await GeneratedSources.BuildAsync(baseTree, solution, build);
+			var generated = await Task.Run(
+				() => GeneratedSources.DiffAsync(baseTree, head, build, IgnoreWhitespacePreference.Enabled), build);
 			SetGeneratedFiles(generated);
 			SetGeneratedStatus(generated.Count == 0 ? "unchanged" : $"{generated.Count} file(s)", done: true);
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+		{
+			// Stopped from the busy bar: the review goes on, without this part of it.
+			SetGeneratedStatus("stopped", done: true);
 		}
 		catch (OperationCanceledException)
 		{
@@ -1341,8 +1351,18 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var keep = new List<string>();
 		if (Scopes.ReviewRange is { } range)
 			keep.AddRange([range.Base, range.Head]);
-		int removed = await Worktrees.PruneAsync(keep);
-		StatusMessage?.Invoke($"Pruned {removed} cached worktree(s).");
+		using var busy = Busy.Begin("Pruning cached worktrees", CancellationToken.None, out var ct);
+		try
+		{
+			// A review closed a moment ago may still have servers leaving its worktrees.
+			await Task.Run(LspConnection.WaitForGoodbyes, ct);
+			int removed = await Worktrees.PruneAsync(keep, ct);
+			StatusMessage?.Invoke($"Pruned {removed} cached worktree(s).");
+		}
+		catch (OperationCanceledException)
+		{
+			StatusMessage?.Invoke("Pruning stopped. The worktrees it had not reached are still cached.");
+		}
 	}
 
 	/// <summary>Opens one commit's change to one file as a read-only historical diff tab.</summary>
@@ -1916,6 +1936,9 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			return;
 		try
 		{
+			// The review's language servers were started in these worktrees and are still
+			// being told to leave.
+			await Task.Run(LspConnection.WaitForGoodbyes, ct);
 			int removed = await Task.Run(() => Worktrees.RemoveAsync(shas, ct), ct);
 			if (removed > 0)
 				CliLog.Write("worktree", $"removed {removed} review worktree(s)");
@@ -2280,10 +2303,21 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var semantics = new RoslynWorkspaceService();
 		Semantics = semantics;
 		semantics.StateChanged += () => SemanticsChanged?.Invoke();
-		using (Busy.Begin("Loading semantics (head)"))
+		using (Busy.Begin("Loading semantics (head)", ct, out var load))
 		{
 			string? chosen = BuildSolutionPreference.For(RepoPath);
-			await Task.Run(() => semantics.LoadAsync(WorktreePath!, chosen, ct), ct);
+			try
+			{
+				await Task.Run(() => semantics.LoadAsync(WorktreePath!, chosen, load), load);
+			}
+			catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+			{
+				// Stopped from the busy bar, which is a restore or a solution load called off
+				// and not the review: it goes on with what a parse alone can answer.
+				StatusMessage?.Invoke("Stopped loading the solution: C# is read from syntax only. "
+					+ "Open the review again to load it.");
+				await Task.Run(() => semantics.LoadSyntaxOnly(WorktreePath!, ct), ct);
+			}
 		}
 		// The base-side workspace powers navigation FROM removed lines. It is the head's own
 		// compilation with the review's files reading as they did before, taken from the
@@ -2389,13 +2423,18 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		// Either there was nothing to start or what there was did not run; both leave the
 		// review unable to read its own Python, so a server is installed rather than asked
 		// for. It goes into this tool's cache, which is also where it is looked for next time.
-		using (Busy.Begin("Installing a Python language server"))
+		try
 		{
-			if (await LanguageServers.InstallPythonAsync(RepoPath, ct) is { } installed
-				&& await TryStartLanguageAsync(installed, extensions, ct, PythonOptions()))
-			{
+			LspServerSpec? installed;
+			using (Busy.Begin("Installing a Python language server", ct, out var install))
+				installed = await LanguageServers.InstallPythonAsync(RepoPath, install);
+			if (installed is not null && await TryStartLanguageAsync(installed, extensions, ct, PythonOptions()))
 				return;
-			}
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+		{
+			StatusMessage?.Invoke("Stopped installing a Python language server: no Python semantics for this review.");
+			return;
 		}
 		StatusMessage?.Invoke("No Python semantics for this review - see the Log pane");
 		Avalonia.Threading.Dispatcher.UIThread.Post(() => Factory?.ShowPane("Log"));
@@ -2428,7 +2467,8 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	async Task<bool> TryStartLanguageAsync(LspServerSpec spec, IReadOnlySet<string> extensions,
 		CancellationToken ct, (LanguageOptions Options, Func<string, object?> Settings)? configuration = null)
 	{
-		using var busy = Busy.Begin($"Starting {spec.Name}");
+		var review = ct;
+		using var busy = Busy.Begin($"Starting {spec.Name}", review, out ct);
 		LspSemanticProvider? head = null;
 		LspSemanticProvider? baseSide = null;
 		bool attached = false;
@@ -2464,6 +2504,13 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			CliLog.WriteException(spec.Name,
 				$"did not start. Command was: {spec.Executable} {string.Join(' ', spec.Arguments)}", ex);
 			return false;
+		}
+		catch (OperationCanceledException) when (!review.IsCancellationRequested)
+		{
+			// Stopped from the busy bar. Answering "it did not run" would have the caller try
+			// the next server, or install one, which is the opposite of what was asked for.
+			StatusMessage?.Invoke($"Stopped starting {spec.Name}: its language is read without semantics in this review.");
+			return true;
 		}
 		finally
 		{

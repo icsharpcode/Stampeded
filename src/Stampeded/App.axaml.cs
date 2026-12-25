@@ -209,14 +209,24 @@ public class App : Application
 			target = Path.Combine(parent, $"{name.Replace('/', '-')}");
 		if (!Directory.Exists(target))
 		{
-			using var busy = Workspace?.Busy.Begin($"Cloning {name}");
+			using var stop = new CancellationTokenSource();
+			using var busy = Workspace?.Busy.Begin($"Cloning {name}", stop.Cancel);
 			Workspace?.PostStatus($"Cloning {name} into {target}...");
 			try
 			{
 				// Blobless partial clone: fast even for large repos; worktree checkouts
 				// fetch missing blobs on demand.
 				var (tool, args) = clone(target);
-				await ExternalTool.RunAsync(tool, args, parent);
+				await ExternalTool.RunAsync(tool, args, parent, stop.Token);
+			}
+			catch (OperationCanceledException)
+			{
+				// git removes a clone it is interrupted in, and a killed one cannot. The
+				// directory did not exist before this, so what is in it is the half-clone.
+				if (Directory.Exists(target))
+					await Core.Infra.DirectoryTree.DeleteAsync(target);
+				Workspace?.PostStatus($"Stopped cloning {name}; {target} was removed again.");
+				return;
 			}
 			catch (ToolFailedException ex)
 			{
@@ -249,12 +259,14 @@ public class App : Application
 	{
 		// Before any window exists, so nothing is built in one theme and repainted in another.
 		Themes.ThemeManager.Current.Load();
+		CopyMenu.Register();
 		if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
 			desktop.MainWindow = new MainWindow();
 			desktop.ShutdownRequested += (_, _) => {
 				Workspace?.Shutdown();
 				Workspace = null;
+				Core.Lsp.LspConnection.WaitForGoodbyes();
 			};
 			foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGHUP })
 			{

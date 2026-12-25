@@ -23,11 +23,6 @@
                  FontFamily="monospace" FontSize="12">
           <ListBox.ContextMenu>
             <ContextMenu Opening="OnCommitMenuOpening">
-              <MenuItem Header="Copy Commit Hash" x:Name="CopyHashItem" Click="OnCopyCommitHash" />
-              <MenuItem Header="Copy Short Hash" x:Name="CopyShortHashItem" Click="OnCopyShortHash" />
-              <MenuItem Header="Copy Subject" x:Name="CopySubjectItem" Click="OnCopySubject" />
-              <MenuItem Header="Copy Message" x:Name="CopyMessageItem" Click="OnCopyMessage" />
-              <Separator />
               <MenuItem Header="Review This Commit" x:Name="ReviewCommitItem" Click="OnReviewCommit" />
               <MenuItem Header="{Binding HostName, StringFormat='Open on {0}'}" x:Name="OpenCommitOnHostItem" Click="OnOpenCommitOnHost" />
             </ContextMenu>
