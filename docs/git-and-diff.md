@@ -405,11 +405,22 @@ honest way to show that as the author's code. Used by `ReviewScopes.cs:567`.
 
 #### Ref pinning and fetching
 
-`PinReviewHeadsAsync(key, head, previousHead)` -> `update-ref refs/stampeded/review/<key>/head` and
-`.../prev`. Why a ref of the tool's own is required: the PR head ref is force-updated by every
+`KeepCommitsAsync(commits)` -> `update-ref refs/stampeded/keep/<sha> <sha>` for each one that is not
+kept yet. Why a ref of the tool's own is required: the PR head ref is force-updated by every
 fetch, `refs/stampeded/pr/N` has no reflog, and a rewritten branch's old tip is referenced by nothing
 at all. Without this, **the commit the reader compared against last time is prunable** and the
 re-review diff evaporates.
+
+**The ref is named after the commit, not after its role.** A ref that means "the previous head of
+pull request 7" is moved by the next pass, and by every other review of the same pull request - a
+branch review and a PR review of one pull request used to share it - and what it kept before is
+collected. A ref named for the commit can only ever say one thing. The refs are never removed;
+`refs/stampeded/review/...` from older builds is left where it is and no longer written.
+
+`RestoreCommitAsync(sha)` is the other half: a commit that is not in the repository is asked of the
+remote by name, into its keep ref. A host serves a head that was force-pushed away long after every
+ref to it is gone. The answer is null when the commit is there and otherwise the reason, in the
+words of whoever refused - it is shown to the reader, not thrown.
 
 `FetchPrHeadAsync(refspec, number)` takes its refspec **from the host** - GitHub advertises every PR
 head as a ref, Azure DevOps does not and the source branch is fetched instead.

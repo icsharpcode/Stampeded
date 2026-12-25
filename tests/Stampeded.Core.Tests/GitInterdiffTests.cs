@@ -184,7 +184,7 @@ public class GitInterdiffTests
 		string reviewed = await RevParse("HEAD");
 		await Git(repo, "update-ref", "refs/stampeded/pr/1", reviewed);
 		var git = new GitService(repo);
-		await git.PinReviewHeadsAsync("pr/1", reviewed, null);
+		await git.KeepCommitsAsync([reviewed]);
 
 		await File.WriteAllTextAsync(Path.Combine(repo, "feature.cs"), "two\n");
 		await Git(repo, "commit", "--quiet", "--all", "--amend", "-m", "rewritten");
@@ -193,6 +193,67 @@ public class GitInterdiffTests
 		await Git(repo, "gc", "--quiet", "--prune=now");
 
 		Assert.That(await git.HasCommitAsync(reviewed), Is.True);
+	}
+
+	[Test]
+	public async Task EveryPassHeadSurvivesThreeForcePushesAndCollection()
+	{
+		// One review, read at each of three heads the author then pushed over. A ref named
+		// for a role - "the previous head" - would have been moved twice by now.
+		await Git(repo, "checkout", "--quiet", "-b", "topic");
+		await Commit("feature.cs", "zero\n");
+		var git = new GitService(repo);
+		var read = new List<string>();
+		foreach (string content in new[] { "one\n", "two\n", "three\n" })
+		{
+			await File.WriteAllTextAsync(Path.Combine(repo, "feature.cs"), content);
+			await Git(repo, "commit", "--quiet", "--all", "--amend", "-m", "pushed again");
+			read.Add(await RevParse("HEAD"));
+			await git.KeepCommitsAsync(read);
+		}
+		await File.WriteAllTextAsync(Path.Combine(repo, "feature.cs"), "four\n");
+		await Git(repo, "commit", "--quiet", "--all", "--amend", "-m", "pushed again");
+		await Git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all");
+		await Git(repo, "gc", "--quiet", "--prune=now");
+
+		foreach (string head in read)
+			Assert.That(await git.HasCommitAsync(head), Is.True, head);
+	}
+
+	[Test]
+	public async Task AMissingHeadIsFetchedBackFromTheRemoteBySha()
+	{
+		// The remote still has the head the author pushed over, as a host does for a long
+		// while; this clone never had it, or collected it.
+		string clone = NewDirectory();
+		await Git(clone, "clone", "--quiet", repo, ".");
+		await Git(repo, "checkout", "--quiet", "-b", "topic");
+		await Commit("feature.cs", "one\n");
+		string pushedOver = await RevParse("HEAD");
+		await File.WriteAllTextAsync(Path.Combine(repo, "feature.cs"), "two\n");
+		await Git(repo, "commit", "--quiet", "--all", "--amend", "-m", "rewritten");
+
+		var git = new GitService(clone);
+		Assert.That(await git.HasCommitAsync(pushedOver), Is.False);
+
+		Assert.That(await git.RestoreCommitAsync(pushedOver), Is.Null);
+
+		Assert.That(await git.HasCommitAsync(pushedOver), Is.True);
+		// Kept, too: fetched into nothing it would be collected again before it was read.
+		await Git(clone, "gc", "--quiet", "--prune=now");
+		Assert.That(await git.HasCommitAsync(pushedOver), Is.True);
+	}
+
+	[Test]
+	public async Task ACommitGoneFromTheRemoteIsReportedWithGitsReason()
+	{
+		string clone = NewDirectory();
+		await Git(clone, "clone", "--quiet", repo, ".");
+		var git = new GitService(clone);
+
+		string? reason = await git.RestoreCommitAsync("0123456789abcdef0123456789abcdef01234567");
+
+		Assert.That(reason, Is.Not.Null.And.Not.Empty, "nobody has it, and that is said rather than thrown");
 	}
 
 	string NewDirectory()

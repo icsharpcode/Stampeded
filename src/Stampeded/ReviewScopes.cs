@@ -1,5 +1,8 @@
+using System.Globalization;
+
 using Stampeded.Core.Git;
 using Stampeded.Core.Infra;
+using Stampeded.Core.Review;
 
 namespace Stampeded;
 
@@ -38,16 +41,41 @@ public enum PassBaselineKind
 public sealed record PassBaselineOption(PassBaselineKind Kind, string Header, string Tip, bool Available, bool InUse);
 
 /// <summary>An earlier point this review can be read against: the pass's head and the base it
-/// was read against, so the work of that pass is a range and not just a tip.</summary>
-public sealed record PassBaseline(PassBaselineKind Kind, string Head, string? Base)
+/// was read against, so the work of that pass is a range and not just a tip. <paramref name="At"/>
+/// is when the reader was last there, where that is known.</summary>
+public sealed record PassBaseline(PassBaselineKind Kind, string Head, string? Base, DateTimeOffset? At = null)
 {
 	public string Label => Kind switch {
 		PassBaselineKind.MarkedViewed => "the last file you ticked off",
 		PassBaselineKind.SubmittedReview => "your last submitted review",
+		PassBaselineKind.Commit when At is { } at => "your pass of " + EarlierPass.Day(at),
 		PassBaselineKind.Commit => "the chosen commit",
 		_ => "the last time you opened it",
 	};
 }
+
+/// <summary>A head the review was read at before the one on screen, and why its commit cannot
+/// be read - null when it can.</summary>
+public sealed record EarlierPass(ReviewPass Pass, string? Missing)
+{
+	public string ShortHead => Pass.Head[..Math.Min(9, Pass.Head.Length)];
+
+	/// <summary>What the reader did there, the way a list entry says it.</summary>
+	public string What => (Pass.Marked, Pass.Submitted) switch {
+		(true, true) => "ticked off, review submitted",
+		(true, false) => "ticked off",
+		(false, true) => "review submitted",
+		_ => "opened",
+	};
+
+	/// <summary>The day and the head, or the head alone for a pass no time was kept for.</summary>
+	public string DatedHead => Pass.At is { } at ? $"{Day(at)}, {ShortHead}" : ShortHead;
+
+	public static string Day(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture);
+}
+
+/// <summary>One earlier pass as the list of them offers it.</summary>
+public sealed record PassHistoryEntry(string Head, string Header, string Tip, bool Available, bool InUse);
 
 public sealed class ReviewScopes(ReviewWorkspace workspace)
 {
@@ -166,16 +194,37 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public string CommitScopeTip => CommitScopeRefusal
 		?? "Commit by commit - read the change one commit at a time, in the order it was written";
 
+	const string PreferredBaselineFile = "pass-baseline.txt";
+
+	static readonly PassBaselineKind[] RecordedKinds =
+		[PassBaselineKind.MarkedViewed, PassBaselineKind.SubmittedReview, PassBaselineKind.Opened];
+
 	/// <summary>
 	/// Which earlier point the reader wants to be measured from. The default is the head they
 	/// last ticked a file off at: opening a review, looking around and closing it again is not
-	/// a pass over it, and reading against one would show nothing.
+	/// a pass over it, and reading against one would show nothing. The answer is how a reader
+	/// works rather than something about one review, so it is remembered between runs.
 	/// </summary>
-	public PassBaselineKind PreferredPassBaseline { get; private set; } = PassBaselineKind.MarkedViewed;
+	public PassBaselineKind PreferredPassBaseline { get; private set; }
+		= Enum.TryParse<PassBaselineKind>(UserData.Read(PreferredBaselineFile), out var remembered)
+			&& RecordedKinds.Contains(remembered)
+			? remembered
+			: PassBaselineKind.MarkedViewed;
 
-	/// <summary>A reader-supplied baseline for "since last pass". It is kept only for the open
-	/// review: a commit-ish typed for one branch is likely meaningless on the next one.</summary>
+	/// <summary>A reader-supplied baseline for "since last pass": a commit they named, or one
+	/// earlier pass picked out of the list. It is kept only for the open review - either is
+	/// likely meaningless on the next one.</summary>
 	PassBaseline? customPassBaseline;
+
+	/// <summary>The most recent earlier pass of one kind, whether or not its commit can still
+	/// be read. An older pass of the same kind does not stand in for it: that would be a
+	/// different comparison under the same name.</summary>
+	EarlierPass? Recorded(PassBaselineKind kind)
+		=> workspace.EarlierPasses.FirstOrDefault(p => kind switch {
+			PassBaselineKind.MarkedViewed => p.Pass.Marked,
+			PassBaselineKind.SubmittedReview => p.Pass.Submitted,
+			_ => true,
+		});
 
 	/// <summary>
 	/// The pass to read against: the one the reader asked for, or the next one recorded. A
@@ -183,10 +232,35 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	/// saying so beats offering nothing.
 	/// </summary>
 	public PassBaseline? PassBaseline
-		=> PreferredPassBaseline == PassBaselineKind.Commit && customPassBaseline is { } custom
-			? custom
-			: workspace.PassBaselines.FirstOrDefault(b => b.Kind == PreferredPassBaseline)
-			?? workspace.PassBaselines.FirstOrDefault();
+	{
+		get
+		{
+			if (PreferredPassBaseline == PassBaselineKind.Commit && customPassBaseline is { } custom)
+				return custom;
+			foreach (var kind in RecordedKinds.OrderBy(k => k == PreferredPassBaseline ? 0 : 1))
+			{
+				if (Recorded(kind) is { Missing: null } found)
+					return new PassBaseline(kind, found.Pass.Head, found.Pass.Base, found.Pass.At);
+			}
+			return null;
+		}
+	}
+
+	/// <summary>Why the pass in use is not the one the reader prefers, or null when it is. The
+	/// scope reads from the next best point rather than refusing, and has to say that it did.</summary>
+	string? SubstitutionNote
+	{
+		get
+		{
+			if (PreferredPassBaseline == PassBaselineKind.Commit || PassBaseline is not { } used
+				|| used.Kind == PreferredPassBaseline)
+				return null;
+			string wanted = new PassBaseline(PreferredPassBaseline, "", null).Label;
+			return Recorded(PreferredPassBaseline) is { } recorded
+				? $"Not from {wanted}: that was at {recorded.ShortHead}, and {recorded.Missing}"
+				: $"Not from {wanted}: there is none at an earlier head of this review.";
+		}
+	}
 
 	/// <summary>The points, in the order they are offered.</summary>
 	public IReadOnlyList<PassBaselineOption> PassBaselineOptions
@@ -202,18 +276,51 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 				(Kind: PassBaselineKind.Opened, Header: "The last time you opened it",
 					Missing: "This review has only ever been opened at the head you are reading."),
 			}.Select(entry => {
-				var found = workspace.PassBaselines.FirstOrDefault(b => b.Kind == entry.Kind);
-				return new PassBaselineOption(entry.Kind, entry.Header,
-					found is null ? entry.Missing : $"Read what changed since {found.Label} ({found.Head[..9]})",
-					found is not null, inUse == entry.Kind);
+				var found = Recorded(entry.Kind);
+				string label = new PassBaseline(entry.Kind, "", null).Label;
+				return new PassBaselineOption(entry.Kind,
+					found switch {
+						null => entry.Header,
+						{ Missing: null } => $"{entry.Header}  ({found.DatedHead})",
+						_ => $"{entry.Header}  ({found.ShortHead} is missing)",
+					},
+					found switch {
+						// Never happened, and happened at a commit that is gone, are different
+						// answers to "why is this greyed out" - only one of them is the reader's.
+						null => entry.Missing,
+						{ Missing: { } missing } => $"Recorded at {found.DatedHead}, but {missing}",
+						_ => $"Read what changed since {label} ({found.DatedHead})",
+					},
+					found is { Missing: null }, inUse == entry.Kind);
 			});
 			var custom = customPassBaseline;
+			bool customInUse = PreferredPassBaseline == PassBaselineKind.Commit && custom is not null;
 			return [.. options, new PassBaselineOption(PassBaselineKind.Commit, "Git commit...",
 				custom is null
 					? "Name a commit-ish to read what changed since it."
 					: $"Read what changed since commit {custom.Head[..9]}",
 				workspace.HeadSha is not null && workspace.DirtyWorktreePath is null,
-				PreferredPassBaseline == PassBaselineKind.Commit && custom is not null)];
+				customInUse && workspace.EarlierPasses.All(p => p.Pass.Head != custom!.Head))];
+		}
+	}
+
+	/// <summary>
+	/// Every earlier pass, newest first. The three named points each resolve to one of these;
+	/// the list is for the reader who wants a different one - the push before last, the head
+	/// they read on Monday - and for seeing which of them can no longer be read, and why.
+	/// </summary>
+	public IReadOnlyList<PassHistoryEntry> PassHistory
+	{
+		get
+		{
+			string? chosen = PreferredPassBaseline == PassBaselineKind.Commit ? customPassBaseline?.Head : null;
+			return [.. workspace.EarlierPasses.Select(pass => new PassHistoryEntry(pass.Pass.Head,
+				$"{pass.DatedHead}  -  {pass.What}",
+				pass.Missing is { } missing
+					? $"You {pass.What} at {pass.ShortHead}, but {missing}"
+					: $"Read what changed since {pass.ShortHead}, which you {pass.What}",
+				pass.Missing is null && workspace.DirtyWorktreePath is null,
+				chosen == pass.Pass.Head))];
 		}
 	}
 
@@ -268,7 +375,20 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	public void UsePassBaseline(PassBaselineKind kind)
 	{
 		PreferredPassBaseline = kind;
+		UserData.Write(PreferredBaselineFile, kind.ToString());
 		Changed?.Invoke();
+	}
+
+	/// <summary>Reads the next pass from one particular earlier head, for this review only.
+	/// False when that pass is not one that can be read.</summary>
+	public bool UsePass(string head)
+	{
+		if (workspace.EarlierPasses.FirstOrDefault(p => p.Pass.Head == head) is not { Missing: null } found)
+			return false;
+		customPassBaseline = new PassBaseline(PassBaselineKind.Commit, found.Pass.Head, found.Pass.Base, found.Pass.At);
+		PreferredPassBaseline = PassBaselineKind.Commit;
+		Changed?.Invoke();
+		return true;
 	}
 
 	/// <summary>Sets the commit the since-last-pass scope should start from. The revision is
@@ -299,6 +419,12 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	{
 		get
 		{
+			if (PassBaseline is null && workspace.EarlierPasses.FirstOrDefault() is { } gone)
+			{
+				// Every pass is missing, or one that could be read would have been the answer.
+				return $"No earlier pass of this review can be read. The last one was at {gone.ShortHead}, "
+					+ $"and {gone.Missing}";
+			}
 			if (PassBaseline is null)
 			{
 				return "No earlier pass is recorded for this review - a pass is a head you ticked a "
@@ -319,7 +445,8 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 	/// there is nothing for it to show.</summary>
 	public string SinceLastPassTip => SinceLastPassRefusal
 		?? $"Since last pass - only what changed since {PassBaseline!.Label} ({PassBaseline.Head[..9]}); "
-			+ "after a rebase, the author's own edits without the commits it brought in";
+			+ "after a rebase, the author's own edits without the commits it brought in"
+			+ (SubstitutionNote is { } note ? "\n" + note : "");
 
 	/// <summary>
 	/// Forgets what was in scope. A review that has just been opened is the whole change by
@@ -663,7 +790,10 @@ public sealed class ReviewScopes(ReviewWorkspace workspace)
 			workspace.DirtyWorktreePath is { } dirty
 				? await workspace.Git.DiffWorkingTreeAsync(dirty, range.Base)
 				: await workspace.Git.DiffAsync(range.Base, range.Head));
-		if (workspace.CurrentPr is { } pr)
+		// A branch read as a local range keeps the state file it was opened with even when it
+		// has a pull request: the review was keyed by the range, and coming back out of a scope
+		// under the pull request's key would continue it in a file that knows none of it.
+		if (workspace.LocalRange is null && workspace.CurrentPr is { } pr)
 			workspace.Store.Open(Path.GetFileName(workspace.RepoPath), pr.Number, range.Head, range.Base);
 		else
 			// Keyed by the refs the review was opened with, exactly as OpenLocalRangeAsync
