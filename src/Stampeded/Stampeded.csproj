@@ -2,6 +2,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RollForward>LatestMajor</RollForward>
+    <!-- The icon of the executable itself, which Explorer shows up to 256 pixels; the smaller
+         Stampeded.ico is the one a window carries. -->
+    <ApplicationIcon>Assets/Stampeded-large.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
@@ -21,14 +24,15 @@
     <ProjectReference Include="..\Stampeded.Core\Stampeded.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <AvaloniaResource Include="Assets/**/*.svg" />
+    <AvaloniaResource Include="Assets/Icons/*.svg;Assets/Stampeded.ico" />
     <EmbeddedResource Include="Editor/ILAsm-Mode.xshd" />
   </ItemGroup>
   <!-- macOS runs an application out of a .app directory, not a loose folder of files. The
        bundle is assembled here, on the publish target, so a plain
        `dotnet publish -r osx-arm64` reproduces what CI ships, with nothing that exists only in
        the workflow. The file list is taken before the bundle directory is created, so the
-       bundle never copies itself. No CFBundleIconFile: there is no .icns yet. -->
+       bundle never copies itself. The Dock does not take a window's icon: it reads
+       CFBundleIconFile from Info.plist and loads that .icns from Resources. -->
   <Target Name="BuildMacAppBundle" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
     <PropertyGroup>
       <_MacBundleContents>$(PublishDir)$(AssemblyName).app/Contents</_MacBundleContents>
@@ -38,6 +42,7 @@
     </ItemGroup>
     <RemoveDir Directories="$(PublishDir)$(AssemblyName).app" />
     <Copy SourceFiles="@(_MacPublishFiles)" DestinationFiles="@(_MacPublishFiles->'$(_MacBundleContents)/MacOS/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/Assets/Stampeded.icns" DestinationFolder="$(_MacBundleContents)/Resources" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)/Assets/macos/Info.plist" DestinationFolder="$(_MacBundleContents)" />
     <Exec Command="chmod +x &quot;$(_MacBundleContents)/MacOS/$(AssemblyName)&quot;" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
     <Message Importance="high" Text="macOS bundle written to $(PublishDir)$(AssemblyName).app" />
