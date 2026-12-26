@@ -711,6 +711,25 @@ method does before its first await. A recursive enumeration, a delete, or a pars
 wrote goes into `Task.Run` where it is written (`DirectoryTree.DeleteAsync`, the TRX collection in
 `TestService.RunAsync`, `RunPaneViewModel.ProjectsIn`, `GeneratedSources.Collect`).
 
+The same goes for computation that grows with the change. Comparing the two texts of a file is done
+on the thread pool by `ShowDiffDocumentAsync`, which makes the view model back on the UI thread and
+checks again, after the wait, that the review is still open and the file was not opened a second
+time. The in-process Roslyn provider answers the two change-map queries (`MapLinesToMembersAsync`,
+`ListMemberDisplaysAsync`) on the pool itself: where a provider's work runs is the provider's
+decision, since only it knows whether its state allows it - a language-server provider does not.
+Folds and outlines stay synchronous on purpose; see the semantics notes on
+`Task.IsCompletedSuccessfully`.
+
+**The review owns what is asked on its behalf.** `ReviewWorkspace.SessionToken` (`App.SessionToken`
+from a view) is cancelled when the review closes or another replaces it. A semantic query from a
+pane or a document - hover, definition, references, tokens, folds, the change map - runs under it,
+never under `CancellationToken.None`, so an answer nobody is left to read is dropped instead of
+computed against providers that are being taken down. The exceptions are deliberate: work whose
+only way out is the busy bar's Cancel (fetch, pull, push, rebase, prune), the cleanup that runs
+after a review has closed, and the comment reload that follows something already sent to the host.
+A `.HandleExceptions()` call swallows the cancellation, so a gesture that started such a query
+needs nothing more.
+
 ## Every pane
 
 | Pane (id) | Shows | Data source | Commands |

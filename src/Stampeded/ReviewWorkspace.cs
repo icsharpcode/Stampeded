@@ -203,7 +203,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			// The change map's line is wherever the edit landed inside the member, so the
 			// member has to come from the enclosing scope; the token at that line is a local
 			// or a callee, whose references say nothing about which tests cover the change.
-			var member = await sem.GetEnclosingMemberAsync(entry.RelPath, entry.Line, CancellationToken.None);
+			var member = await sem.GetEnclosingMemberAsync(entry.RelPath, entry.Line, SessionToken);
 			if (member is null)
 			{
 				unresolved++;
@@ -233,7 +233,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		async Task<bool> AddTestClassesAsync(SymbolRef symbol)
 		{
 			bool anyTestHit = false;
-			foreach (var hit in await sem.FindReferencesAsync(symbol, CancellationToken.None))
+			foreach (var hit in await sem.FindReferencesAsync(symbol, SessionToken))
 			{
 				string? rel = sem.ToRelativePath(hit.FilePath);
 				if (rel is null || !Core.Review.TestPaths.IsTestPath(rel))
@@ -353,6 +353,14 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 
 	CancellationTokenSource? sessionCts;
 	bool shutdown;
+
+	/// <summary>
+	/// The token of the review that is open, cancelled when it closes or another takes its
+	/// place. What a pane or a document asks on the review's behalf runs under it: the review
+	/// is what owns the question, so an answer nobody is left to read is dropped rather than
+	/// computed against providers that are being taken down. None while nothing is open.
+	/// </summary>
+	public CancellationToken SessionToken => sessionCts?.Token ?? CancellationToken.None;
 
 	/// <summary>Which lines the change in scope touches, rebuilt whenever <see cref="Files"/> is.</summary>
 	ChangedLines changed = ChangedLines.Empty;
@@ -643,8 +651,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		LoadOtherLanguagesAsync(ct).HandleExceptions();
 		if (!Scopes.InScope)
 			await ApplyDirtySemanticsAsync(ct);
-		using (Busy.Begin("Computing change map"))
-			await ComputeChangeMapAsync();
+		await ComputeChangeMapAsync(ct);
 		await PruneCachedWorktreesAsync(ct);
 	}
 
@@ -854,7 +861,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		if (record)
 			RecordCurrentPosition();
 		if (file.Generated is { } generated)
-			return ShowDiffDocument(file, ReadOrEmpty(generated.BaseFile), ReadOrEmpty(generated.HeadFile), rebuild);
+			return await ShowDiffDocumentAsync(file, ReadOrEmpty(generated.BaseFile), ReadOrEmpty(generated.HeadFile), rebuild);
 		if (BaseSha is null || HeadSha is null)
 			return null;
 		// A binary file, or one that changed without its lines changing, has nothing to draw.
@@ -884,7 +891,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		string newText = file.Kind == FileChangeKind.Deleted || file.IsBinary
 			? ""
 			: await ReadHeadFileAsync(file.NewPath);
-		var document = ShowDiffDocument(file, oldText, newText, rebuild);
+		var document = await ShowDiffDocumentAsync(file, oldText, newText, rebuild);
 		if (record && document is not null)
 			RecordArrival("diff:" + file.Path);
 		return document;
@@ -993,35 +1000,57 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// thing to reopen after a rebuild. A document left over from the other layout is closed
 	/// as this one takes its place.
 	/// </summary>
-	Documents.IDiffDocument? ShowDiffDocument(FileDiff file, string oldText, string newText, bool rebuild = false)
+	async Task<Documents.IDiffDocument?> ShowDiffDocumentAsync(FileDiff file, string oldText, string newText, bool rebuild = false)
 	{
 		if (Documents is null || Factory is null)
 			return null;
 		string id = "diff:" + file.Path;
-		string title = Path.GetFileName(file.Path);
 		bool sideBySide = DiffLayoutPreference.SideBySide;
-		var existing = Documents.VisibleDockables?.FirstOrDefault(d => d.Id == id);
-		if (existing is not null && rebuild)
-		{
-			Factory.CloseDockable(existing);
-			existing = null;
-		}
-		if (existing is Documents.IDiffDocument open && open is SideBySideDocumentViewModel == sideBySide)
-		{
-			Factory.SetActiveDockable((Dock.Model.Core.IDockable)open);
-			Factory.SetFocusedDockable(Documents, (Dock.Model.Core.IDockable)open);
+		if (!rebuild && ActivateIfOpen() is { } open)
 			return open;
+		// Comparing the two texts is the one part of opening a file that is pure computation,
+		// and on a file of tens of thousands of lines the part long enough to feel. The view
+		// model is made back here: it is an observable object and belongs to the UI thread.
+		var session = SessionToken;
+		Func<Dock.Model.Mvvm.Controls.Document> create;
+		if (sideBySide)
+		{
+			var pair = await Task.Run(() => DiffDocumentBuilder.BuildPair(oldText, newText));
+			create = () => new SideBySideDocumentViewModel(file, pair);
 		}
-		if (existing is not null)
-			Factory.CloseDockable(existing);
-		Dock.Model.Mvvm.Controls.Document created = sideBySide
-			? new SideBySideDocumentViewModel(file, DiffDocumentBuilder.BuildPair(oldText, newText)) { Title = title }
-			: new DiffDocumentViewModel(file, DiffDocumentBuilder.Build(oldText, newText)) { Title = title };
+		else
+		{
+			var model = await Task.Run(() => DiffDocumentBuilder.Build(oldText, newText));
+			create = () => new DiffDocumentViewModel(file, model);
+		}
+		// While the texts were compared the review may have closed, which leaves nowhere to
+		// put the document, or the same file may have been opened a second time.
+		if (session.IsCancellationRequested || Documents is null || Factory is null)
+			return null;
+		if (!rebuild && ActivateIfOpen() is { } openedMeanwhile)
+			return openedMeanwhile;
+		if (Documents.VisibleDockables?.FirstOrDefault(d => d.Id == id) is { } stale)
+			Factory.CloseDockable(stale);
+		var created = create();
+		created.Title = Path.GetFileName(file.Path);
 		created.Id = id;
 		Factory.AddDockable(Documents, created);
 		Factory.SetActiveDockable(created);
 		Factory.SetFocusedDockable(Documents, created);
 		return (Documents.IDiffDocument)created;
+
+		Documents.IDiffDocument? ActivateIfOpen()
+		{
+			if (Documents is null || Factory is null
+				|| Documents.VisibleDockables?.FirstOrDefault(d => d.Id == id) is not Documents.IDiffDocument open
+				|| open is SideBySideDocumentViewModel != sideBySide)
+			{
+				return null;
+			}
+			Factory.SetActiveDockable((Dock.Model.Core.IDockable)open);
+			Factory.SetFocusedDockable(Documents, (Dock.Model.Core.IDockable)open);
+			return open;
+		}
 	}
 
 	/// <summary>
@@ -1560,11 +1589,11 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		// draws a thread or submits one: awaited, because leaving a scope is the last thing a
 		// submission does before posting, and posting a line number belonging to another
 		// revision puts the remark on whatever text now sits at that number.
-		await Comments.ReattachDraftsAsync(sessionCts?.Token ?? CancellationToken.None);
+		await Comments.ReattachDraftsAsync(SessionToken);
 		ReviewChanged?.Invoke();
 		OpenOverview();
 		await ReopenDocumentsAsync(open);
-		ComputeChangeMapAsync().HandleExceptions();
+		ComputeChangeMapAsync(SessionToken).HandleExceptions();
 	}
 
 	/// <summary>Stops background work and releases the semantic providers. Process shutdown uses
@@ -2566,14 +2595,14 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 				: "Semantics are still loading; navigation is not available yet.");
 			return null;
 		}
-		int? position = await sem!.GetPositionAsync(relPath, line, column, CancellationToken.None);
+		int? position = await sem!.GetPositionAsync(relPath, line, column, SessionToken);
 		if (position is null)
 		{
 			CliLog.Write("semantics", $"{relPath}:{line},{column} is not a position "
 				+ $"{sem.StateDetail} has a file for");
 			return null;
 		}
-		var symbol = await sem.GetSymbolAtAsync(relPath, position.Value, CancellationToken.None);
+		var symbol = await sem.GetSymbolAtAsync(relPath, position.Value, SessionToken);
 		// A command that answers nothing has to say which nothing it was: no symbol under the
 		// caret reads exactly like a definition that could not be found, and a reader deciding
 		// whether their tool is broken cannot tell those apart from silence.
@@ -2590,7 +2619,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var symbol = await SymbolAtAsync(oldSide, relPath, line, column);
 		if (symbol is null)
 			return;
-		var location = await sem!.GetDefinitionAsync(symbol, CancellationToken.None);
+		var location = await sem!.GetDefinitionAsync(symbol, SessionToken);
 		if (location is null)
 		{
 			CliLog.Write("action", $"goto definition: nothing for '{symbol.Name}' at "
@@ -2655,7 +2684,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		// Only a provider with real metadata behind it can answer this; a language server
 		// knows about files, and a symbol without source has none.
 		var target = sem is IDecompileTargets targets
-			? await targets.GetDecompileTargetAsync(symbol, CancellationToken.None)
+			? await targets.GetDecompileTargetAsync(symbol, SessionToken)
 			: null;
 		if (target is null)
 		{
@@ -2680,7 +2709,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			history.Record(new NavEntry(id, result.MemberLine, false));
 			vm.RequestCaret(result.MemberLine);
 		}
-		catch (Exception ex)
+		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
 			CliLog.WriteException("action", $"decompiling {target.ReflectionName} failed", ex);
 			StatusMessage?.Invoke($"Decompiling {target.TypeName} failed: {ex.Message}");
@@ -2694,7 +2723,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var symbol = await SymbolAtAsync(oldSide, relPath, line, column);
 		if (symbol is null)
 			return;
-		var hits = await sem!.FindReferencesAsync(symbol, CancellationToken.None);
+		var hits = await sem!.FindReferencesAsync(symbol, SessionToken);
 		var items = hits
 			.Select(h => (Rel: sem.ToRelativePath(h.FilePath), Hit: h))
 			.Where(x => x.Rel is not null)
@@ -2728,7 +2757,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			CallGraphFailed?.Invoke("Semantics are not loaded yet, so calls cannot be resolved.");
 			return;
 		}
-		var symbol = await sem!.GetSymbolOnLineAsync(relPath, line, column, CancellationToken.None);
+		var symbol = await sem!.GetSymbolOnLineAsync(relPath, line, column, SessionToken);
 		if (symbol is null)
 		{
 			CallGraphFailed?.Invoke($"No symbol found on {System.IO.Path.GetFileName(relPath)}:{line}.");
@@ -2746,10 +2775,10 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var sem = SemanticsFor(oldSide, relPath);
 		if (!IsReady(sem))
 			return [];
-		var symbol = await sem!.GetSymbolOnLineAsync(relPath, line, column, CancellationToken.None);
+		var symbol = await sem!.GetSymbolOnLineAsync(relPath, line, column, SessionToken);
 		if (symbol is null)
 			return [];
-		var nodes = await sem.GetCallsAsync(symbol, direction, CancellationToken.None);
+		var nodes = await sem.GetCallsAsync(symbol, direction, SessionToken);
 		return nodes
 			.Select(n => new CallGraphItem(
 				n,
@@ -2792,7 +2821,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		var symbol = await SymbolAtAsync(oldSide, relPath, line, column);
 		if (symbol is null)
 			return [];
-		return await sem!.FindOccurrencesInFileAsync(symbol, relPath, CancellationToken.None);
+		return await sem!.FindOccurrencesInFileAsync(symbol, relPath, SessionToken);
 	}
 
 	/// <summary>
@@ -2995,11 +3024,31 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// <summary>Symbol-level inventory of the diff: which members were added/modified
 	/// (head side) or removed (base side). Computed once per review when the respective
 	/// semantic workspace is ready.</summary>
-	public async Task ComputeChangeMapAsync()
+	public async Task ComputeChangeMapAsync(CancellationToken ct)
 	{
 		if (changeMapComputed || Semantics is not { State: SemanticState.Ready or SemanticState.SyntaxOnly } head)
 			return;
 		changeMapComputed = true;
+		using var busy = Busy.Begin("Computing change map", ct, out var map);
+		try
+		{
+			await ComputeChangeMapAsync(head, map);
+		}
+		catch (OperationCanceledException)
+		{
+			// Not computed is what lets it be asked for again; computed and empty would say
+			// the change touches no member at all.
+			changeMapComputed = false;
+			if (ct.IsCancellationRequested)
+				throw;
+			// Stopped from the busy bar: the review is read without one, and whatever was
+			// waiting on this goes on.
+			StatusMessage?.Invoke("Stopped computing the change map. Reloading the review computes it again.");
+		}
+	}
+
+	async Task ComputeChangeMapAsync(ISemanticProvider head, CancellationToken ct)
+	{
 		var entries = new List<ChangeMapEntry>();
 		foreach (var file in Files)
 		{
@@ -3009,10 +3058,10 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			var baseSem = BaseSemantics is { State: SemanticState.Ready or SemanticState.SyntaxOnly } b ? b : null;
 			var added = changed.Added(file.Path);
 			var headMembers = added.Count > 0
-				? await head.MapLinesToMembersAsync(file.Path, added, CancellationToken.None)
+				? await head.MapLinesToMembersAsync(file.Path, added, ct)
 				: [];
 			var baseDisplays = baseSem is not null && file.Kind != FileChangeKind.Added
-				? await baseSem.ListMemberDisplaysAsync(file.OldPath, CancellationToken.None)
+				? await baseSem.ListMemberDisplaysAsync(file.OldPath, ct)
 				: new HashSet<string>();
 			foreach (var member in headMembers)
 			{
@@ -3021,9 +3070,9 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			}
 			if (baseSem is not null && changed.Removed(file.OldPath) is { Count: > 0 } removed)
 			{
-				var baseMembers = await baseSem.MapLinesToMembersAsync(file.OldPath, removed, CancellationToken.None);
+				var baseMembers = await baseSem.MapLinesToMembersAsync(file.OldPath, removed, ct);
 				var headDisplays = file.Kind != FileChangeKind.Deleted
-					? await head.ListMemberDisplaysAsync(file.Path, CancellationToken.None)
+					? await head.ListMemberDisplaysAsync(file.Path, ct)
 					: new HashSet<string>();
 				foreach (var member in baseMembers)
 				{
