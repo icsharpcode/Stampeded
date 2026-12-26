@@ -85,7 +85,10 @@ internal static class Program
 		if (repoArg is not null)
 		{
 			string path = Path.GetFullPath(repoArg, RepoPath);
-			if (Directory.Exists(path))
+			// A rooted path that is not there is still a path - no revision is spelled like
+			// one - and it is reported as a folder that was not found. Read as a revision it
+			// became a bad revision of whichever repository the app was started in.
+			if (Directory.Exists(path) || Path.IsPathRooted(repoArg))
 				RepoPath = path;
 			else
 				StartupRevision = repoArg;

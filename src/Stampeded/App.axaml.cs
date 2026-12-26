@@ -25,25 +25,45 @@ public class App : Application
 	}
 
 	/// <summary>Switches the app to another repository: the current workspace is shut
-	/// down and the whole layout is rebuilt over the new path.</summary>
+	/// down and the whole layout is rebuilt over the new path. A path that cannot be opened
+	/// leaves what is open as it is, and the status line says why.</summary>
 	public static async Task OpenRepositoryAsync(string path, int? prNumber = null)
+	{
+		if (await TryOpenRepositoryAsync(path, prNumber) is { } problem)
+			Workspace?.PostStatus(problem);
+	}
+
+	/// <summary>Opens the repository <paramref name="path"/> is in. The answer is why it was
+	/// not opened, and null when it was: who is told depends on whether a start page exists
+	/// yet to say it on, which only the caller knows.</summary>
+	static async Task<string?> TryOpenRepositoryAsync(string path, int? prNumber = null)
 	{
 		if (Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop
 			|| desktop.MainWindow is not MainWindow window)
-			return;
-		string gitMarker = Path.Combine(path, ".git");
-		if (!Directory.Exists(path) || !(Directory.Exists(gitMarker) || File.Exists(gitMarker)))
+			return "There is no window to open a repository in.";
+		// Asked before git is: a command started in a folder that is not there fails the way
+		// a missing git does, and would be reported as one.
+		if (!Directory.Exists(path))
+			return $"Folder not found: {path}";
+		if (!IsRepository(path))
 		{
-			Workspace?.PostStatus($"Not a git repository: {path}");
-			return;
+			// A folder inside a checkout opens that checkout, which is what every git command
+			// run there acts on. For a folder in no repository at all, git's own sentence is
+			// the reason - it tells a plain folder from a checkout it refuses to trust.
+			try
+			{
+				path = Path.GetFullPath(
+					(await ExternalTool.RunAsync("git", ["rev-parse", "--show-toplevel"], path)).Trim());
+			}
+			catch (ToolFailedException ex)
+			{
+				return $"Cannot open {path}: {ExternalTool.Explain(ex)}";
+			}
 		}
 		CliLog.Write("action", $"open repository {path}");
 		var host = await ResolveHostAsync(window, path);
 		if (host is null)
-		{
-			Workspace?.PostStatus($"Opening {path} cancelled: no pull-request provider chosen.");
-			return;
-		}
+			return $"Opening {path} cancelled: no pull-request provider chosen.";
 		if (Workspace is { } current)
 		{
 			if (window.DataContext is MainViewModel vm)
@@ -66,6 +86,7 @@ public class App : Application
 		window.DataContext = new MainViewModel();
 		if (prNumber is { } pr)
 			await (Workspace?.OpenPrAsync(pr) ?? Task.CompletedTask);
+		return null;
 	}
 
 	static async Task<IPullRequestHost?> ResolveHostAsync(Window owner, string path)
@@ -262,7 +283,8 @@ public class App : Application
 		CopyMenu.Register();
 		if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
-			desktop.MainWindow = new MainWindow();
+			var window = new MainWindow();
+			desktop.MainWindow = window;
 			desktop.ShutdownRequested += (_, _) => {
 				Workspace?.Shutdown();
 				Workspace = null;
@@ -277,22 +299,29 @@ public class App : Application
 					CliLog.Write("app", $"{context.Signal}: stopped the review's servers");
 				}));
 			}
-			OpenStartupRepositoryAsync().HandleExceptions();
+			OpenStartupRepositoryAsync(window).HandleExceptions();
 		}
 		base.OnFrameworkInitializationCompleted();
 	}
 
-	static async Task OpenStartupRepositoryAsync()
+	static async Task OpenStartupRepositoryAsync(MainWindow window)
 	{
-		if (!IsRepository(Program.RepoPath))
+		if (await TryOpenRepositoryAsync(Program.RepoPath) is { } problem)
 		{
-			string detail = Program.StartupRevision is { Length: > 0 } revision
-				? $"; cannot open revision {revision} without a repository context"
-				: "";
-			CliLog.Write("app", $"startup path is not a git repository: {Program.RepoPath}{detail}");
+			if (Program.StartupRevision is { Length: > 0 } revision)
+				problem = $"No repository to read revision {revision} from. {problem}";
+			CliLog.Write("app", $"starting without a repository: {problem}");
+			// The start page all the same. It lists the recent repositories and has both ways
+			// of opening another, where a window with nothing in it leaves the reader guessing
+			// - and on Windows guessing is all there is, because an app started from the shell
+			// has no terminal for the log to be read in. The folder under the page has to
+			// exist, since whatever is asked of git from there is run in it.
+			if (!Directory.Exists(Program.RepoPath))
+				Program.RepoPath = Environment.CurrentDirectory;
+			Program.Host = PullRequestHosts.GitHub(Program.RepoPath);
+			window.DataContext = new MainViewModel(noRepository: problem);
 			return;
 		}
-		await OpenRepositoryAsync(Program.RepoPath);
 		if (Workspace is null)
 			return;
 		if (Program.AutoOpenPr is { } pr)
@@ -320,7 +349,9 @@ public class App : Application
 		{
 			string reason = ex is ToolFailedException failure ? ExternalTool.Explain(failure) : ex.Message;
 			CliLog.Write("error", $"startup revision {revision} failed: {reason}");
-			workspace.PostStatus($"Could not open startup revision {revision}: {reason}");
+			string message = $"Could not open startup revision {revision}: {reason}";
+			workspace.PostStatus(message);
+			workspace.StartPage?.ShowFailure(Documents.StartDocumentViewModel.OpenFailedTitle, message);
 		}
 	}
 

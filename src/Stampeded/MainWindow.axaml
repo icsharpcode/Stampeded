@@ -238,7 +238,7 @@
     <!-- Empty and zero-height on macOS, where the platform took the menu; the bar the menu is
          drawn in on Windows and Linux. -->
     <NativeMenuBar DockPanel.Dock="Top" />
-    <Border DockPanel.Dock="Bottom" Padding="8,3" IsVisible="{Binding Busy.IsBusy}"
+    <Border DockPanel.Dock="Bottom" Padding="8,3" IsVisible="{Binding Busy.IsBusy, FallbackValue=False}"
             BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="0,1,0,0">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="{Binding Busy.SpinnerFrame}" FontFamily="monospace" />
@@ -273,7 +273,7 @@
           <!-- What a failed open leaves in place of the checklist, until it is dismissed. -->
           <StackPanel Spacing="10" IsVisible="{Binding StartPage.State.PrepareFailed, FallbackValue=False}">
             <TextBlock FontWeight="SemiBold" FontSize="14" Foreground="#F85149"
-                       Text="The review could not be opened" />
+                       Text="{Binding StartPage.State.PrepareErrorTitle}" />
             <SelectableTextBlock Text="{Binding StartPage.State.PrepareError}" TextWrapping="Wrap" FontSize="13" />
             <TextBlock Text="Nothing was opened. The Log pane has the command that failed."
                        Opacity="0.7" FontSize="12" TextWrapping="Wrap" />
@@ -306,7 +306,9 @@
           </Panel>
         </Border>
       </Border>
-      <Border Background="#90000000" IsVisible="{Binding IsShuttingDown}">
+      <!-- FallbackValue: the window is on screen before it has a view model, and a binding with
+           nothing to read leaves IsVisible at its default - which is shown. -->
+      <Border Background="#90000000" IsVisible="{Binding IsShuttingDown, FallbackValue=False}">
         <Border Background="{DynamicResource ThemeBackgroundBrush}" CornerRadius="6" Padding="18,14"
                 MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
                 BorderBrush="#3794FF" BorderThickness="1">
