@@ -7,6 +7,7 @@
         x:Class="Stampeded.MainWindow"
         x:DataType="local:MainViewModel"
         Title="{Binding WindowTitle}"
+        Icon="/Assets/Stampeded.ico"
         Width="1200" Height="800">
   <Window.DataTemplates>
     <local:ViewLocator />
