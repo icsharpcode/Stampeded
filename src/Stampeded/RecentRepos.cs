@@ -14,6 +14,17 @@ public static class RecentRepos
 	static string FilePath => Path.Combine(
 		Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "stampeded", "recent-repos.txt");
 
+	/// <summary>Whether a listed path is the repository this window has open - none of them
+	/// is when the application was started outside one.</summary>
+	public static bool IsOpen(string? path)
+		=> path is not null && App.Workspace is { NoRepository: null }
+			&& CanonicalKey(path) == CanonicalKey(Program.RepoPath);
+
+	/// <summary><see cref="IsOpen"/> for a row template: the rows are plain paths, with no
+	/// view model of their own to carry it.</summary>
+	public static Avalonia.Data.Converters.IValueConverter IsOpenConverter { get; }
+		= new Avalonia.Data.Converters.FuncValueConverter<string?, bool>(IsOpen);
+
 	public static IReadOnlyList<string> Load()
 	{
 		try

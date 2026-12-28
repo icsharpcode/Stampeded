@@ -127,6 +127,25 @@
       <ListBox x:Name="RecentList" ItemsSource="{Binding Recents}" DoubleTapped="OnRecentDoubleTapped"
                TextInput="OnListTextInput" KeyDown="OnListKeyDown"
                FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.Styles>
+          <Style Selector="TextBlock.open">
+            <Setter Property="FontWeight" Value="SemiBold" />
+          </Style>
+        </ListBox.Styles>
+        <!-- The repository whose branches and pull requests fill the other two columns is one
+             of these rows, and nothing said which: the list is in order of last use, which is
+             usually but not always the open one first. -->
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <DockPanel ToolTip.Tip="{Binding}">
+              <TextBlock DockPanel.Dock="Right" FontSize="11" Opacity="0.8" VerticalAlignment="Center"
+                         Margin="6,0,0,0" Foreground="#8B949E" Text="open"
+                         IsVisible="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
+              <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"
+                         Classes.open="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
         <ListBox.ContextMenu>
           <ContextMenu Opening="OnRecentMenuOpening">
             <MenuItem Header="Remove..." Click="OnRecentRemove"
