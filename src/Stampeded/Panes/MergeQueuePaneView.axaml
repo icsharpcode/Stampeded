@@ -32,23 +32,27 @@
 
          The buttons dock to the right, so they are written here in the reverse of the order they
          appear in. Each is available only when it has something to act on: the three that work on
-         one entry need a selection, and the rest need the thing they would clear. -->
+         one entry need a selection, and the rest need the thing they would clear.
+
+         Each tooltip is the command's name and no more than a clause after it. Three of these
+         icons read as "remove", and a tooltip that takes a sentence to get to which one this
+         is does not tell them apart at the speed a toolbar is used. -->
     <DockPanel DockPanel.Dock="Top">
       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Classes="tool" Margin="0,2,4,2"
               VerticalAlignment="Center" Click="OnRefresh"
-              ToolTip.Tip="Refresh - re-read the queue from the remote">
+              ToolTip.Tip="Refresh">
         <Image Source="{x:Static app:Images.Refresh}" />
       </Button>
       <CheckBox DockPanel.Dock="Right" Margin="8,2,4,2" VerticalAlignment="Center"
                 IsChecked="{Binding State.DeleteBranch}" Content="Delete branch"
-                ToolTip.Tip="What Add current PR records with the entry: the merge that lands it also takes its head branch off the remote. Whoever drains the queue merges it the way it was queued." />
+                ToolTip.Tip="Queue with: delete the head branch on the remote when it merges" />
       <CheckBox DockPanel.Dock="Right" Margin="8,2,4,2" VerticalAlignment="Center"
                 IsChecked="{Binding State.Driving}" Content="Drive"
-                ToolTip.Tip="Take turns merging the front of the queue, checking every 30 seconds. This is the only thing in the application that polls, so it starts off - though adding a pull request turns it on." />
+                ToolTip.Tip="Merge the front of the queue from this window, checking every 30 seconds" />
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,8,2"
               VerticalAlignment="Center" Click="OnBreakLock"
               IsEnabled="{Binding State.HasLock}"
-              ToolTip.Tip="Clear lock - take the lock off the queue whoever holds it, for a window that is not coming back. A lock still within its lease asks first.">
+              ToolTip.Tip="Clear lock - whoever holds it">
         <Panel>
           <Image Source="{x:Static app:Images.Lock}" />
           <Rectangle Classes="veil" Fill="{DynamicResource ThemeBackgroundBrush}" Opacity="0.65" />
@@ -57,7 +61,7 @@
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,4,2"
               VerticalAlignment="Center" Click="OnClearErrors"
               IsEnabled="{Binding State.HasErrors}"
-              ToolTip.Tip="Clear errors - take out the entries the last turn could not merge and the rows of the ones that have left the queue, leaving the entries still waiting">
+              ToolTip.Tip="Clear finished and failed - waiting entries stay">
         <Panel>
           <Image Source="{x:Static app:Images.Clear}" />
           <Rectangle Classes="veil" Fill="{DynamicResource ThemeBackgroundBrush}" Opacity="0.65" />
@@ -66,7 +70,7 @@
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,4,2"
               VerticalAlignment="Center" Click="OnClear"
               IsEnabled="{Binding State.HasEntries}"
-              ToolTip.Tip="Empty the queue - takes out everything, including what other people queued. Asks first.">
+              ToolTip.Tip="Empty queue - everyone's entries, asks first">
         <Panel>
           <Image Source="{x:Static app:Images.Delete}" />
           <Rectangle Classes="veil" Fill="{DynamicResource ThemeBackgroundBrush}" Opacity="0.65" />
@@ -75,7 +79,7 @@
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,8,2"
               VerticalAlignment="Center" Click="OnDown"
               IsEnabled="{Binding #QueueList.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}"
-              ToolTip.Tip="Move the selected pull request one place later">
+              ToolTip.Tip="Move down">
         <!-- Previous and Next are the only arrows in the icon set; a quarter turn is cheaper than
              two more SVGs that would have to be kept looking like their siblings. -->
         <Panel>
@@ -90,7 +94,7 @@
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,4,2"
               VerticalAlignment="Center" Click="OnUp"
               IsEnabled="{Binding #QueueList.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}"
-              ToolTip.Tip="Move the selected pull request one place earlier">
+              ToolTip.Tip="Move up">
         <Panel>
           <Image Source="{x:Static app:Images.Previous}">
           <Image.RenderTransform>
@@ -103,7 +107,7 @@
       <Button DockPanel.Dock="Right" Classes="tool" Margin="0,2,4,2"
               VerticalAlignment="Center" Click="OnRemove"
               IsEnabled="{Binding #QueueList.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}"
-              ToolTip.Tip="Take the selected pull request out of the queue">
+              ToolTip.Tip="Remove selected">
         <Panel>
           <Image Source="{x:Static app:Images.Close}" />
           <Rectangle Classes="veil" Fill="{DynamicResource ThemeBackgroundBrush}" Opacity="0.65" />
@@ -113,7 +117,7 @@
       <Button x:Name="AddCurrentPrButton" DockPanel.Dock="Right" Classes="tool" Margin="0,2,8,2"
               VerticalAlignment="Center" Click="OnEnqueue"
               IsEnabled="{Binding State.CanEnqueue}"
-              ToolTip.Tip="Put the pull request being reviewed at the back of the queue, and start driving. A draft cannot be queued - mark it ready for review first.">
+              ToolTip.Tip="Queue the pull request being reviewed, and start driving">
         <StackPanel Orientation="Horizontal" Spacing="4">
           <Panel>
             <Image Source="{x:Static app:Images.Merge}" />
@@ -132,7 +136,7 @@
                ToolTip.Tip="{Binding State.Holder}" />
     <!-- Rows fit the width rather than scrolling sideways: a horizontal scrollbar in a pane
          this short costs a row, and the note at the end of a row is the part that can be cut. -->
-    <ListBox x:Name="QueueList" ItemsSource="{Binding Items}"
+    <ListBox x:Name="QueueList" ItemsSource="{Binding Items}" DoubleTapped="OnRowDoubleTapped"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
              FontFamily="monospace" FontSize="12">
       <ListBox.ItemTemplate>
