@@ -416,7 +416,11 @@ public partial class MainWindow : Window
 	{
 		var items = buildSolutionMenu.Menu!.Items;
 		items.Clear();
-		if (App.Workspace is not { } workspace)
+		// Not offered where there is nothing to choose between or from: a repository with no
+		// solution in it - not a .NET one, most often - has no use for the question.
+		buildSolutionMenu.IsVisible = App.Workspace is { NoRepository: null } open
+			&& Core.Infra.SolutionTarget.HasSolution(open.RepoPath);
+		if (App.Workspace is not { } workspace || !buildSolutionMenu.IsVisible)
 			return;
 		string root = workspace.RepoPath;
 		string? chosen = BuildSolutionPreference.For(root);
