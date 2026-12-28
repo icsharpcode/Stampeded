@@ -19,6 +19,9 @@ public class App : Application
 	/// <summary>The one review workspace of this app instance; set by MainViewModel.</summary>
 	public static ReviewWorkspace? Workspace { get; set; }
 
+	/// <summary>The open review's token, for a view that asks on its behalf.</summary>
+	public static CancellationToken SessionToken => Workspace?.SessionToken ?? CancellationToken.None;
+
 	public override void Initialize()
 	{
 		AvaloniaXamlLoader.Load(this);

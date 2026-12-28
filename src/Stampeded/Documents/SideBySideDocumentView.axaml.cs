@@ -643,7 +643,7 @@ public partial class SideBySideDocumentView : UserControl, IReviewDocumentView
 			string relPath = oldSide ? vm.File.OldPath : vm.File.Path;
 			var (sideText, sideToDocLine) = vm.Pair.GetSideText(oldSide);
 			var regions = workspace.SemanticsFor(oldSide, relPath)
-				?.GetFoldRegionsAsync(relPath, sideText, CancellationToken.None);
+				?.GetFoldRegionsAsync(relPath, sideText, App.SessionToken);
 			// Only what is already known: this view rebuilds its folds whenever the document
 			// or the gaps change, and a server's answer arrives with the next rebuild.
 			if (regions is { IsCompletedSuccessfully: true })

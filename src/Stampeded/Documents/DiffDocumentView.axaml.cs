@@ -935,13 +935,13 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		if (displayed.Length == 0)
 			return [];
 		if (semantics is { State: SemanticState.Ready or SemanticState.SyntaxOnly }
-			&& await semantics.GetDocumentTextAsync(relPath, CancellationToken.None) is { } loaded
+			&& await semantics.GetDocumentTextAsync(relPath, App.SessionToken) is { } loaded
 			&& Same(loaded, displayed))
 		{
-			return await semantics.GetSemanticTokensAsync(relPath, CancellationToken.None);
+			return await semantics.GetSemanticTokensAsync(relPath, App.SessionToken);
 		}
 		return semantics is { State: SemanticState.Ready or SemanticState.SyntaxOnly }
-			? await semantics.GetSemanticTokensForTextAsync(relPath, displayed, CancellationToken.None)
+			? await semantics.GetSemanticTokensForTextAsync(relPath, displayed, App.SessionToken)
 			: [];
 
 		static bool Same(string a, string b) => string.Equals(
@@ -1058,7 +1058,7 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			string relPath = oldSide ? vm.File.OldPath : vm.File.Path;
 			var (sideText, sideToDocLine) = m.GetSideText(oldSide);
 			var regions = workspace.SemanticsFor(oldSide, relPath)
-				?.GetFoldRegionsAsync(relPath, sideText, CancellationToken.None);
+				?.GetFoldRegionsAsync(relPath, sideText, App.SessionToken);
 			// A parser in this process has the answer before it is asked; a language server
 			// has to be asked. Folds and the gaps cut around them are installed together,
 			// so the first case stays exactly as immediate as it was and the second
@@ -1397,14 +1397,14 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			HoverLog($"hover: semantics are {sem?.State.ToString() ?? "not loaded"}");
 			return;
 		}
-		int? pos = await sem.GetPositionAsync(relPath, blobLine, position.Value.Column, CancellationToken.None);
+		int? pos = await sem.GetPositionAsync(relPath, blobLine, position.Value.Column, App.SessionToken);
 		if (pos is null)
 		{
 			HoverLog($"hover: {relPath}:{blobLine} is not a line the compilation has");
 			return;
 		}
 		string? text = await Stampeded.Editor.QuickInfoView.TextAtAsync(
-			sem, relPath, pos.Value, CancellationToken.None);
+			sem, relPath, pos.Value, App.SessionToken);
 		if (string.IsNullOrEmpty(text))
 		{
 			HoverLog($"hover: nothing to say about {relPath}:{blobLine},{position.Value.Column}");

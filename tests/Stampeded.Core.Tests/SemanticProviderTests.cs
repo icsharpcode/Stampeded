@@ -54,6 +54,47 @@ public class SemanticProviderTests
 		}
 	}
 
+	/// <summary>The change map asks these two of every changed file, and the provider answers
+	/// them on the thread pool so the window is not what builds the semantic models. That is
+	/// only sound if any thread may ask, several at once.</summary>
+	[Test]
+	public async Task TheChangeMapQueriesAnswerFromAnyThreadAtOnce()
+	{
+		string dir = NewTempDir();
+		try
+		{
+			File.WriteAllText(Path.Combine(dir, "Greeter.cs"), """
+				public class Greeter
+				{
+					public string Greet() => "hi";
+
+					public string Twice() => Greet() + Greet();
+				}
+				""");
+			var provider = new RoslynWorkspaceService();
+			await provider.LoadAsync(dir, null, CancellationToken.None);
+
+			var answers = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () => (
+				Members: await provider.MapLinesToMembersAsync("Greeter.cs", [3, 5], CancellationToken.None),
+				Displays: await provider.ListMemberDisplaysAsync("Greeter.cs", CancellationToken.None)))));
+
+			foreach (var (members, displays) in answers)
+			{
+				Assert.That(members.Select(m => m.Display), Is.EqualTo(new[] { "Greeter.Greet()", "Greeter.Twice()" }));
+				Assert.That(displays, Does.Contain("Greeter.Twice()"));
+			}
+
+			using var cancelled = new CancellationTokenSource();
+			cancelled.Cancel();
+			Assert.That(async () => await provider.ListMemberDisplaysAsync("Greeter.cs", cancelled.Token),
+				Throws.InstanceOf<OperationCanceledException>());
+		}
+		finally
+		{
+			Directory.Delete(dir, recursive: true);
+		}
+	}
+
 	[Test]
 	public async Task QuickInfoIsAvailableForASymbolUse()
 	{

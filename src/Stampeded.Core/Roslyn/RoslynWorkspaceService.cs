@@ -371,9 +371,11 @@ public sealed class RoslynWorkspaceService : ISemanticProvider, IDecompileTarget
 
 	Document? GetDocument(string absolutePath)
 	{
-		if (solution is null || documentsByPath is null)
+		// Read once: a query answered on the thread pool can be overtaken by Dispose, which
+		// clears the field between a null check and the use after it.
+		if (solution is not { } current || documentsByPath is not { } byPath)
 			return null;
-		return documentsByPath.TryGetValue(absolutePath, out var id) ? solution.GetDocument(id) : null;
+		return byPath.TryGetValue(absolutePath, out var id) ? current.GetDocument(id) : null;
 	}
 
 	public string ToAbsolutePath(string repoRelativePath)
@@ -517,7 +519,13 @@ public sealed class RoslynWorkspaceService : ISemanticProvider, IDecompileTarget
 
 	/// <summary>All member display strings declared in a file (for classifying map
 	/// entries as added vs modified vs removed across base/head).</summary>
-	public async Task<IReadOnlySet<string>> ListMemberDisplaysAsync(string repoRelativePath, CancellationToken ct)
+	public Task<IReadOnlySet<string>> ListMemberDisplaysAsync(string repoRelativePath, CancellationToken ct)
+		// A semantic model is built on the thread of whoever asks for it first, and the change
+		// map asks for every changed file's in a row. On the caller's thread that is the
+		// window's; a solution and its documents are immutable, so any thread may ask.
+		=> Task.Run(() => ListMemberDisplaysOnThisThreadAsync(repoRelativePath, ct), ct);
+
+	async Task<IReadOnlySet<string>> ListMemberDisplaysOnThisThreadAsync(string repoRelativePath, CancellationToken ct)
 	{
 		var document = GetDocument(ToAbsolutePath(repoRelativePath));
 		if (document is null)
@@ -547,7 +555,11 @@ public sealed class RoslynWorkspaceService : ISemanticProvider, IDecompileTarget
 
 	/// <summary>The distinct members (methods/properties/types/...) containing the given
 	/// 1-based lines of a file, for the symbol-level change map.</summary>
-	public async Task<IReadOnlyList<ChangedMember>> MapLinesToMembersAsync(
+	public Task<IReadOnlyList<ChangedMember>> MapLinesToMembersAsync(
+		string repoRelativePath, IReadOnlyCollection<int> lines, CancellationToken ct)
+		=> Task.Run(() => MapLinesToMembersOnThisThreadAsync(repoRelativePath, lines, ct), ct);
+
+	async Task<IReadOnlyList<ChangedMember>> MapLinesToMembersOnThisThreadAsync(
 		string repoRelativePath, IReadOnlyCollection<int> lines, CancellationToken ct)
 	{
 		var document = GetDocument(ToAbsolutePath(repoRelativePath));
