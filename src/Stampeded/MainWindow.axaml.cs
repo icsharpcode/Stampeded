@@ -19,7 +19,7 @@ public partial class MainWindow : Window
 	readonly NativeMenuItem recentMenu, buildSolutionMenu, exitItem,
 		nextHunkItem, prevHunkItem, nextUncoveredItem, historyOfSelectionItem,
 		backItem, forwardItem,
-		sideBySideItem, ignoreWhitespaceItem, blameItem, markdownPreviewItem, multiRowTabsItem, pointerCrossHairItem, debugHereItem,
+		sideBySideItem, ignoreWhitespaceItem, wordWrapItem, blameItem, markdownPreviewItem, multiRowTabsItem, pointerCrossHairItem, debugHereItem,
 		lightThemeItem, darkThemeItem;
 
 	public MainWindow()
@@ -39,6 +39,7 @@ public partial class MainWindow : Window
 		forwardItem = Named("ForwardItem");
 		sideBySideItem = Named("SideBySideItem");
 		ignoreWhitespaceItem = Named("IgnoreWhitespaceItem");
+		wordWrapItem = Named("WordWrapItem");
 		blameItem = Named("BlameItem");
 		markdownPreviewItem = Named("MarkdownPreviewItem");
 		multiRowTabsItem = Named("MultiRowTabsItem");
@@ -514,6 +515,7 @@ public partial class MainWindow : Window
 
 	void OnExit(object? s, EventArgs e) => Close();
 
+	void OnToggleWordWrap(object? s, EventArgs e) => WordWrapPreference.Set(!WordWrapPreference.Enabled);
 	void OnToggleMultiRowTabs(object? s, EventArgs e) => TabRowsPreference.Set(!TabRowsPreference.MultiRow);
 
 	void OnSetTheme(object? s, EventArgs e)
@@ -597,6 +599,7 @@ public partial class MainWindow : Window
 		nextUncoveredItem.IsEnabled = Has(ReviewCommands.JumpToUncovered);
 		sideBySideItem.IsChecked = DiffLayoutPreference.SideBySide;
 		ignoreWhitespaceItem.IsChecked = IgnoreWhitespacePreference.Enabled;
+		wordWrapItem.IsChecked = WordWrapPreference.Enabled;
 		blameItem.IsEnabled = Has(ReviewCommands.ToggleBlame);
 		blameItem.IsChecked = view?.BlameVisible ?? false;
 		// Only where there is something to render. Offered on a .cs file it would do nothing,

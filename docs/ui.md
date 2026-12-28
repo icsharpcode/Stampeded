@@ -659,6 +659,7 @@ read is a preference that was never set.
 | `recent-repos.txt` | `RecentRepos` | up to 10 paths, existing directories only |
 | `tab-rows.txt` | `TabRowsPreference` | `multi` / `single` |
 | `diff-layout.txt` | `DiffLayoutPreference` | `side-by-side` / `unified` |
+| `word-wrap.txt` | `WordWrapPreference` | `on` / `off`; the unified diff only - side by side stays one row per line so its panes align |
 | `merge-method.txt` | `MergeMethodPreference` | gh flag name; default `merge` (not squash - the series a review was read as is worth keeping) |
 | `delete-branch.txt` | `DeleteBranchPreference` | `true` / `false` |
 | `build-solutions.txt` | `BuildSolutionPreference` | tab-separated `repoPath\tsolution` lines |

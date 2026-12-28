@@ -98,7 +98,9 @@ public sealed class DiffLineNumberMargin : AbstractMargin
 			// Centered in the row rather than sitting at its top: a row carrying a context
 			// gap's control is taller than a line of text, and a number pinned to the top of
 			// it reads as belonging to the row above.
-			double textTop = top + (visualLine.Height - numberHeight) / 2;
+			// A wrapped line is taller too, and there the number belongs to its first row.
+			double rowHeight = visualLine.TextLines.Count > 1 ? visualLine.TextLines[0].Height : visualLine.Height;
+			double textTop = top + (rowHeight - numberHeight) / 2;
 
 			double newRight = Columns == DiffLineNumberColumns.Both ? col2Right : col1Right;
 			// A row standing for a run of hidden lines has no one number to show, so each
