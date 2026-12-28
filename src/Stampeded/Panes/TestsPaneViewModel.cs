@@ -115,26 +115,22 @@ public class TestsPaneViewModel : Tool
 		async Task ApplyImpactedFilterAsync()
 		{
 			// Three different failures used to share one sentence, which left "it does not
-			// work" and "this change has no tests" looking the same. A changed test case is
-			// answered by name and needs neither semantics nor a change map, so the checks
-			// that follow are about the tracing half alone.
-			int fixtures = workspace.AffectedFixtureNames.Count;
+			// work" and "this change has no tests" looking the same.
 			var sem = workspace.Semantics;
-			if (fixtures == 0 && sem is not { State: SemanticState.Ready or SemanticState.SyntaxOnly })
+			if (sem is not { State: SemanticState.Ready or SemanticState.SyntaxOnly })
 			{
 				State.Status = $"Semantics are {sem?.State.ToString().ToLowerInvariant() ?? "not loaded"}; "
 					+ "the filter needs them to find what references the change.";
 				return;
 			}
-			if (fixtures == 0 && workspace.ChangeMap.Count == 0)
+			if (workspace.ChangeMap.Count == 0)
 			{
 				State.Status = workspace.ChangeMapComputed
 					? "No changed members to trace: the change touches no C# member the map knows."
 					: "The change map is still being computed; try again in a moment.";
 				return;
 			}
-			State.Status = (fixtures > 0 ? $"{fixtures} changed test case(s); " : "")
-				+ $"finding tests referencing {workspace.ChangeMap.Count} changed member(s)"
+			State.Status = $"finding tests referencing {workspace.ChangeMap.Count} changed member(s)"
 				+ (sem?.State == SemanticState.SyntaxOnly ? " (syntax-only semantics - references will be incomplete)" : "")
 				+ "...";
 			var classes = await workspace.SuggestImpactedTestClassesAsync();

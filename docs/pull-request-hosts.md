@@ -499,9 +499,6 @@ push touched them.
   directory and comes back to it ("tests first", "touched since the last pass first", "generated
   output last") is an order that tree cannot show, and the keyboard keys that walk the list would
   then walk it in an order the reader is not looking at.
-- **`FixtureAssemblies`** is ILSpy-specific: sources under `ICSharpCode.Decompiler.Tests/TestCases/`,
-  with variant sources (`Name.opt.roslyn.il`) collapsed onto the base fixture name by truncating at
-  the first dot.
 - **`IssueLinks.Autolink`** rewrites `#1234` as a markdown link. The regex puts the **skip
   alternatives first** so a `#123` inside fenced code, an inline span, an existing link, an autolink
   or a bare URL (whose fragment can look exactly like a reference) is consumed as part of that thing

@@ -69,10 +69,6 @@
                 ToolTip.Tip="Open the head worktree in VS Code for building and debugging this revision">
           <Image Source="{x:Static app:Images.VisualStudioCode}" />
         </Button>
-        <Button Classes="tool" Click="OnOpenFixtures" IsVisible="{Binding State.HasFixtureTools}"
-                ToolTip.Tip="Fixtures in ILSpy - open the compiled test-case assemblies this change affects in the ILSpy built from the review head (run the decompiler tests first)">
-          <Image Source="{x:Static app:Images.Assembly}" />
-        </Button>
         <Button Classes="tool" Click="OnOpenPr"
                 ToolTip.Tip="Open this PR in the browser">
           <Image Source="{x:Static app:Images.GitHub}" />

@@ -438,7 +438,6 @@ public partial class MainWindow : Window
 	void OnLastCommit(object? s, EventArgs e) => App.Workspace?.Scopes.LastCommitAsync().HandleExceptions();
 	void OnExitCommitScope(object? s, EventArgs e) => App.Workspace?.Scopes.ExitAsync().HandleExceptions();
 	void OnOpenVsCode(object? s, EventArgs e) => App.Workspace?.OpenInVsCodeAsync(oldSide: false).HandleExceptions();
-	void OnOpenFixtures(object? s, EventArgs e) => App.Workspace?.OpenAffectedFixturesInILSpyAsync().HandleExceptions();
 
 	void OnSinceLastPass(object? s, EventArgs e) => App.Workspace?.Scopes.EnterSinceLastPassAsync().HandleExceptions();
 

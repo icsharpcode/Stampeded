@@ -90,7 +90,6 @@ public partial class OverviewDocumentView : UserControl
 
 	void OnRefreshChecks(object? sender, RoutedEventArgs e) => Vm?.RefreshChecks();
 
-	void OnOpenFixtures(object? sender, RoutedEventArgs e) => Vm?.OpenFixturesInIlspy();
 
 	void OnCommitDoubleTapped(object? sender, TappedEventArgs e)
 	{
