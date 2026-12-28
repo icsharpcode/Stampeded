@@ -149,6 +149,9 @@
             <NativeMenu />
           </NativeMenuItem>
           <NativeMenuItemSeparator />
+          <NativeMenuItem Header="Delete Merged Branches..." Click="OnDeleteMergedBranches"
+                          ToolTip="Delete the local branches that are already in the default branch. Asks first, and uses git branch -d, so git keeps any it does not consider merged" />
+          <NativeMenuItemSeparator />
           <NativeMenuItem Header="Run Application" Click="OnRunApplication" />
           <NativeMenuItem Header="Refresh Checks" Click="OnRefreshChecks" IsEnabled="{Binding HasPullRequest}" />
           <NativeMenuItemSeparator />

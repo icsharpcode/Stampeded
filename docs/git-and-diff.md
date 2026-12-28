@@ -487,6 +487,14 @@ above.
    while HEAD happens to lag behind it, and it cannot recognise a rebase merge at all. The caller
    establishes the fact that matters against the ref that matters.
 
+**`DeleteBranchesIfMergedAsync`** - the other way round, for **Tools > Delete Merged Branches...**,
+which clears out many branches nobody looks at one by one. It uses `-d` and nothing stronger, and
+returns a `SafeBranchDeletion` per branch: deleted, or kept with what git said. A wrong refusal
+there costs a line in the report; a wrong deletion costs work. The Start page hands it the
+ancestry-merged branches only, without the default branch (which `-d` would delete from a checkout
+that contains it) and without any a checkout holds. Rebase-merged branches are not offered: `-d`
+refuses exactly those. No worktree is removed and nothing on the remote is touched.
+
 **`RemoveWorktreeAsync`** - git is not asked to delete the directory. `git worktree remove` walks
 the tree itself, and what it does at a **junction** depends on which git it is: one that takes a
 junction for a directory deletes whatever the junction leads to. A worktree that was built in has
