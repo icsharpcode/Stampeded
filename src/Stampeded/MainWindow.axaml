@@ -242,29 +242,62 @@
     <!-- Empty and zero-height on macOS, where the platform took the menu; the bar the menu is
          drawn in on Windows and Linux. -->
     <NativeMenuBar DockPanel.Dock="Top" />
-    <Border DockPanel.Dock="Bottom" Padding="8,3" IsVisible="{Binding Busy.IsBusy, FallbackValue=False}"
+    <!-- Always there. Shown only while something ran, it pushed the panes up when a task began
+         and dropped them when it ended, and what it said was gone before it could be read.
+         What the review is and how far it has been read is on the left at all times; what is
+         running is on the right, which costs no height when nothing is. -->
+    <Border DockPanel.Dock="Bottom" Padding="8,3"
             BorderBrush="{DynamicResource ThemeBorderLowBrush}" BorderThickness="0,1,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock Text="{Binding Busy.SpinnerFrame}" FontFamily="monospace" />
-        <ItemsControl ItemsSource="{Binding Busy.Activities}">
+      <Border.Resources>
+        <DataTemplate x:Key="BusyActivityTemplate" x:DataType="local:BusyActivity">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding Label}" Opacity="0.8" VerticalAlignment="Center" />
+            <Button Classes="tool" Content="Cancel" Padding="6,0" Click="OnCancelActivity"
+                    IsVisible="{Binding CanCancel}" VerticalAlignment="Center"
+                    ToolTip.Tip="Stop this. What it had finished stays; the status line says what was left undone." />
+            <TextBlock Text="stopping..." Opacity="0.6" VerticalAlignment="Center" IsVisible="{Binding Stopping}" />
+          </StackPanel>
+        </DataTemplate>
+      </Border.Resources>
+      <DockPanel>
+        <!-- One activity by name and the rest by count: the bar is one line, and several
+             things running at once would push the review's own line off it. Resting the
+             pointer here lists them all, each with its own Cancel - a flyout rather than a
+             tooltip, because a tooltip cannot be clicked and goes when the pointer moves to it. -->
+        <StackPanel x:Name="BusyArea" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8"
+                    Background="Transparent" Margin="18,0,0,0"
+                    IsVisible="{Binding Busy.IsBusy, FallbackValue=False}" PointerMoved="OnBusyAreaPointerMoved">
+          <FlyoutBase.AttachedFlyout>
+            <Flyout ShowMode="TransientWithDismissOnPointerMoveAway" Placement="TopEdgeAlignedRight">
+              <ItemsControl ItemsSource="{Binding Busy.Activities}"
+                            ItemTemplate="{StaticResource BusyActivityTemplate}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </Flyout>
+          </FlyoutBase.AttachedFlyout>
+          <TextBlock Text="{Binding Busy.SpinnerFrame}" FontFamily="monospace" VerticalAlignment="Center" />
+          <ContentControl Content="{Binding Busy.First}" ContentTemplate="{StaticResource BusyActivityTemplate}" />
+          <TextBlock Text="{Binding Busy.More}" Opacity="0.6" VerticalAlignment="Center" />
+        </StackPanel>
+        <!-- Clipped rather than wrapped when the window is narrow: the phrases are in the
+             order they matter, so what falls off the end is what matters least. -->
+        <ItemsControl ItemsSource="{Binding Stats}" ClipToBounds="True">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Orientation="Horizontal" Spacing="18" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="local:BusyActivity">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBlock Text="{Binding Label}" Opacity="0.8" VerticalAlignment="Center" />
-                <Button Classes="tool" Content="Cancel" Padding="6,0" Click="OnCancelActivity"
-                        IsVisible="{Binding CanCancel}" VerticalAlignment="Center"
-                        ToolTip.Tip="Stop this. What it had finished stays; the status line says what was left undone." />
-                <TextBlock Text="stopping..." Opacity="0.6" VerticalAlignment="Center" IsVisible="{Binding Stopping}" />
-              </StackPanel>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding}" Opacity="0.8" VerticalAlignment="Center" />
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel>
+      </DockPanel>
     </Border>
     <Panel>
       <dock:DockControl Layout="{Binding Layout}" />

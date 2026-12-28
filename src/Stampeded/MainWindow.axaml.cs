@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -25,6 +26,16 @@ public partial class MainWindow : Window
 	public MainWindow()
 	{
 		InitializeComponent();
+		// The list of what is running closes itself once the bar says all there is: left open
+		// over the last activity ending, it would be an empty box until the pointer moved.
+		DataContextChanged += (_, _) => {
+			if (DataContext is not MainViewModel vm)
+				return;
+			vm.Busy.PropertyChanged += (_, e) => {
+				if (e.PropertyName == nameof(BusyTracker.Activities) && vm.Busy.Activities.Count < 2)
+					FlyoutBase.GetAttachedFlyout(BusyArea)?.Hide();
+			};
+		};
 		var menu = NativeMenu.GetMenu(this);
 		NativeMenuItem Named(string key) => FindMenuItem(menu, i => key.Equals(i.CommandParameter))
 			?? throw new InvalidOperationException($"no menu item is keyed {key}");
@@ -483,6 +494,17 @@ public partial class MainWindow : Window
 	void OnContinueFromPrepare(object? s, RoutedEventArgs e) => App.Workspace?.StartPage?.ContinueNow();
 	void OnCancelActivity(object? sender, RoutedEventArgs e)
 		=> ((sender as Button)?.DataContext as BusyActivity)?.Cancel();
+
+	// Only when the bar is not already showing everything: one activity is named in full on
+	// the bar itself, and a popup repeating it would be in the way of its Cancel. On movement
+	// rather than on entering, so a second activity that begins while the pointer is already
+	// here is listed as soon as the pointer stirs.
+	void OnBusyAreaPointerMoved(object? sender, PointerEventArgs e)
+	{
+		if (DataContext is MainViewModel { Busy.Activities.Count: > 1 }
+			&& FlyoutBase.GetAttachedFlyout(BusyArea) is { IsOpen: false })
+			FlyoutBase.ShowAttachedFlyout(BusyArea);
+	}
 
 	void OnDismissPrepareError(object? s, RoutedEventArgs e) => App.Workspace?.StartPage?.DismissPrepareError();
 
