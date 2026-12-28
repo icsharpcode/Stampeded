@@ -142,8 +142,9 @@
           <NativeMenuItem Header="Run + Coverage" Click="OnRunTestsWithCoverage" IsEnabled="{Binding HasReview}" />
           <NativeMenuItem Header="Run A/B (base vs head)" Click="OnRunTestsAB" IsEnabled="{Binding HasReview}" />
           <NativeMenuItem Header="Impacted Test Filter" Click="OnImpactedTestFilter" IsEnabled="{Binding HasReview}" />
-          <NativeMenuItemSeparator />
-          <!-- Filled when the menu opens, from the solutions the checkout actually has. -->
+          <!-- Filled when the menu opens, from the solutions the checkout actually has, and
+               hidden when it has none. Last in the group of what it is for rather than between
+               separators of its own, so hiding it leaves no gap. -->
           <NativeMenuItem Header="Solution to Build" CommandParameter="BuildSolutionMenu" IsEnabled="{Binding HasReview}"
                           ToolTip="Which solution the test runs and the generated-sources build are for. Automatic prefers a cross-platform filter off Windows, else the repository's largest solution.">
             <NativeMenu />

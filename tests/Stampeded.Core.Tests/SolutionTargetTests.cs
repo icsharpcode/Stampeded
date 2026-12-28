@@ -71,6 +71,60 @@ public class SolutionTargetTests
 	}
 
 	[Test]
+	public void FindsASolutionBelowTheRootAndNamesItByItsPath()
+	{
+		Directory.CreateDirectory(Path.Combine(root, "src", "app"));
+		Write("src/app/Product.slnx", 300);
+
+		Assert.That(SolutionTarget.Candidates(root), Is.EqualTo(new[] { "src/app/Product.slnx" }));
+		Assert.That(SolutionTarget.ForRoot(root), Is.EqualTo("src/app/Product.slnx"));
+		Assert.That(SolutionTarget.HasSolution(root), Is.True);
+	}
+
+	[Test]
+	public void TheOneNearestTheRootWinsOverALargerOneFurtherDown()
+	{
+		Directory.CreateDirectory(Path.Combine(root, "samples"));
+		Write("Product.sln", 300);
+		Write("samples/Sample.sln", 9000);
+
+		Assert.That(SolutionTarget.ForRoot(root), Is.EqualTo("Product.sln"));
+		Assert.That(SolutionTarget.Candidates(root), Is.EqualTo(new[] { "Product.sln", "samples/Sample.sln" }));
+		Assert.That(SolutionTarget.ForRoot(root, "samples/Sample.sln"), Is.EqualTo("samples/Sample.sln"));
+	}
+
+	[Test]
+	public void BuildOutputAndHiddenFoldersAreNotSearched()
+	{
+		foreach (string folder in new[] { "bin", "src/obj", "node_modules", ".git" })
+		{
+			Directory.CreateDirectory(Path.Combine(root, folder));
+			Write(folder + "/Copied.sln", 300);
+		}
+
+		Assert.That(SolutionTarget.Candidates(root), Is.Empty);
+		Assert.That(SolutionTarget.HasSolution(root), Is.False);
+	}
+
+	[Test]
+	public void AFilterBelowTheRootNamesItsSolutionFromWhereItIs()
+	{
+		Directory.CreateDirectory(Path.Combine(root, "src", "filters"));
+		Write("src/Product.sln", 300);
+		File.WriteAllText(Path.Combine(root, "src", "filters", "Product.XPlat.slnf"),
+			"""{ "solution": { "path": "..\\Product.sln", "projects": [] } }""");
+
+		Assert.That(SolutionTarget.ForSemantics(root, "src/filters/Product.XPlat.slnf"), Is.EqualTo("src/Product.sln"));
+	}
+
+	[Test]
+	public void AFilterAloneIsNotASolution()
+	{
+		Write("Product.XPlat.slnf", 300);
+		Assert.That(SolutionTarget.HasSolution(root), Is.False);
+	}
+
+	[Test]
 	public void AnswersNothingWhenThereIsNoSolutionToName()
 	{
 		Write("Product.csproj", 300);

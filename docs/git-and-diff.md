@@ -147,16 +147,26 @@ which is the clickable span.
 ```csharp
 public static string? ForRoot(string root, string? chosen = null);
 public static IReadOnlyList<string> Candidates(string root);
+public static bool HasSolution(string root);
 public static string? ForSemantics(string root, string? chosen = null);
 ```
+
+**The whole tree is searched**, not just the root: a repository that keeps its solution under `src/`
+has one all the same. A solution is named by its path from the root with forward slashes on every
+platform, which is also what is passed to `dotnet` and kept in `build-solutions.txt`. The walk skips
+hidden folders, `bin`, `obj`, `node_modules` and `packages`, and does not follow links. It runs on
+every call (the menu asks each time it opens), which is a known ceiling for very large trees.
+`HasSolution` is what hides **Tools > Solution to Build** in a repository that has none; a filter
+alone does not count.
 
 `ForRoot`, in order: root missing -> `null`; `chosen` wins *but only if the checkout still has it*
 (a review worktree of an older revision may not); off Windows a `*.slnf` whose name contains `xplat`
 wins (a full solution usually holds net472 add-ins and Windows-only test hosts, and the filter is
 the repository's own statement of what builds elsewhere); otherwise the **largest** `*.sln`, else
 the largest `*.slnx` - size as a proxy for "the product's own", since an installer or extension
-solution holds a project or two; `null` means "let dotnet work it out", correct when there is
-exactly one.
+solution holds a project or two; `null` means the checkout has none. The guess is made among the
+solutions **nearest the root** only, so a sample three folders down does not win for being larger;
+anything deeper can still be chosen by name.
 
 It exists because `dotnet` errors with MSB1011 rather than guessing, and because the tests pane and
 the generated-sources build were picking separately.
