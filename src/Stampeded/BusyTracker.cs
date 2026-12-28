@@ -46,6 +46,15 @@ public sealed partial class BusyTracker : ObservableObject
 	[ObservableProperty]
 	bool isBusy;
 
+	/// <summary>The activity the status bar names. The bar has room for one; the rest are
+	/// counted beside it and listed when the pointer rests there.</summary>
+	[ObservableProperty]
+	BusyActivity? first;
+
+	/// <summary>How many activities the bar is not naming, as it says it: "+2 more".</summary>
+	[ObservableProperty]
+	string more = "";
+
 	[ObservableProperty]
 	string spinnerFrame = Frames[0];
 
@@ -114,6 +123,8 @@ public sealed partial class BusyTracker : ObservableObject
 			lock (gate)
 				now = [.. active];
 			Activities = now;
+			First = now.FirstOrDefault();
+			More = now.Length > 1 ? $"+{now.Length - 1} more" : "";
 			bool busy = now.Length > 0;
 			IsBusy = busy;
 			if (busy)

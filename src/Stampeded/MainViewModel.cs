@@ -15,6 +15,12 @@ public partial class MainViewModel : ObservableObject
 	[ObservableProperty]
 	string windowTitle = "Stampeded!";
 
+	/// <summary>What the status bar says about the review, phrase by phrase. Always there,
+	/// whether or not anything is running: a bar that appears for a task and goes with it
+	/// moves everything above it twice.</summary>
+	[ObservableProperty]
+	IReadOnlyList<string> stats = [];
+
 	[ObservableProperty]
 	bool isShuttingDown;
 
@@ -176,6 +182,15 @@ public partial class MainViewModel : ObservableObject
 		workspace.Scopes.Changed += RefreshReviewState;
 		workspace.SemanticsChanged += () =>
 			Avalonia.Threading.Dispatcher.UIThread.Post(() => SemanticsReady = workspace.SemanticsReady);
+		// Everything a phrase of the status bar is read from. Some of these are raised off the
+		// UI thread, and several arrive together when a review opens, so each only asks.
+		workspace.ReviewChanged += PostStats;
+		workspace.Scopes.Changed += PostStats;
+		workspace.ViewedChanged += (_, _) => PostStats();
+		workspace.Comments.Changed += PostStats;
+		workspace.ChecksLoaded += PostStats;
+		workspace.PrStateChanged += PostStats;
+		UpdateStats();
 		UpdateTitle();
 		RefreshReviewState();
 	}
@@ -224,6 +239,33 @@ public partial class MainViewModel : ObservableObject
 		bool InUse(PassBaselineKind kind) => Option(kind)?.InUse ?? false;
 		bool Available(PassBaselineKind kind) => Option(kind)?.Available ?? false;
 		string Tip(PassBaselineKind kind) => Option(kind)?.Tip ?? "";
+	}
+
+	void PostStats() => Avalonia.Threading.Dispatcher.UIThread.Post(UpdateStats);
+
+	void UpdateStats()
+	{
+		var workspace = App.Workspace;
+		if (!hasRepository || workspace is null)
+		{
+			Stats = ["no repository open"];
+			return;
+		}
+		string head = workspace.HeadSha is { Length: >= 7 } sha ? $" at {sha[..7]}" : "";
+		string? review = workspace switch {
+			{ CurrentPr: { } pr } => $"PR #{pr.Number}{head}",
+			{ LocalRange: { } range } => $"{range.Base}..{range.Head}{head}",
+			_ => null,
+		};
+		string? scope = workspace.Scopes switch {
+			{ Commit: { } commit } => $"commit {commit.ShortSha}",
+			{ InSinceLastPass: true } => "since your last pass",
+			_ => null,
+		};
+		Stats = Core.Review.ReviewStats.Describe(
+			$"{Path.GetFileName(Program.RepoPath)} on {workspace.HostName}", review, scope,
+			workspace.Files.Count(f => workspace.Store.IsViewed(f.Path)), workspace.Files.Count,
+			workspace.Comments.Drafts.Count, workspace.Checks, workspace.Offline);
 	}
 
 	void UpdateTitle()

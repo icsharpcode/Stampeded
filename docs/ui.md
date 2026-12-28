@@ -66,7 +66,7 @@ nothing in-process can drive it, so the screenshot harness pre-answers the next 
 ### MainWindow
 
 `LayoutTransformControl` (ScaleTransform bound to `MainViewModel.Zoom`) -> `DockPanel` painted
-`Stampeded.ChromeBackground` -> `NativeMenuBar` (top), busy bar (bottom), and a `Panel` holding
+`Stampeded.ChromeBackground` -> `NativeMenuBar` (top), status bar (bottom), and a `Panel` holding
 `dock:DockControl` plus the **preparation overlay** - a modal scrim bound to
 `StartPage.State.IsPreparing` listing `StartPage.PrepareItems` with a `WaveSpinner` per pending item
 and a "Continue now" button.
@@ -675,11 +675,21 @@ window nobody can see cannot be dragged back.
 ### BusyTracker
 
 Thread-safe activity tracker; `Begin(label)` returns an `IDisposable`. Publishes `Activities` (one
-`BusyActivity` per thing going on), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always
-marshalled to the UI thread. The Merge Queue pane deliberately reuses `SpinnerFrame` for its own row
+`BusyActivity` per thing going on), `First` and `More` (the one the bar names, and "+2 more" for
+the rest), `IsBusy` and a braille `SpinnerFrame` on an 80 ms timer, always marshalled to the UI thread. The Merge Queue pane deliberately reuses `SpinnerFrame` for its own row
 spinners rather than running a second clock.
 
-**The busy bar is also where work is stopped.** An activity that says how gets a Cancel button
+**The status bar is always there.** It used to appear for an activity and go with it, which moved
+the panes twice and took what it said away before it was read. Its left side is
+`MainViewModel.Stats`: the phrases `ReviewStats.Describe` (in Core, so it is tested) makes of the
+repository and host, the review and its head, the scope, the files viewed, the draft comments, the
+check runs and whether the review is offline - refreshed on `ReviewChanged`, `Scopes.Changed`,
+`ViewedChanged`, `Comments.Changed`, `ChecksLoaded` and `PrStateChanged`. Its right side names one
+activity and counts the others; moving the pointer over it while more than one runs opens a flyout
+listing them all, each with its own Cancel. A flyout and not a tooltip, because a tooltip cannot be
+clicked.
+
+**The status bar is also where work is stopped.** An activity that says how gets a Cancel button
 beside its label, and there are two ways to say it:
 
 - `Begin(label, cancel)` - an action, for work that already runs under a token source of its
