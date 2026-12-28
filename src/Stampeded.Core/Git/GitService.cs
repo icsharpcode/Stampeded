@@ -491,18 +491,58 @@ public sealed class GitService(string repoPath)
 		}
 	}
 
+	/// <summary>The ref that keeps <paramref name="commit"/> in the repository.</summary>
+	public static string KeepRef(string commit) => $"refs/stampeded/keep/{commit}";
+
 	/// <summary>
-	/// Keeps the two commits a re-review needs reachable: the head being read now, and the
-	/// head of the pass before it. Neither is safe on its own - the PR head ref is
-	/// force-updated by every fetch, refs/stampeded/pr/N has no reflog, and a rewritten
-	/// branch's old tip is referenced by nothing at all - so without a ref of the tool's own,
-	/// the commit the reader compared against last time is prunable.
+	/// Keeps commits a review may be read against reachable. Nothing else does: the PR head ref
+	/// is force-updated by every fetch, refs/stampeded/pr/N has no reflog, and a rewritten
+	/// branch's old tip is referenced by nothing at all, so the head a reader compared against
+	/// is prunable the moment the author pushes again.
+	///
+	/// Each commit gets a ref named after itself. A ref named for its role - "the previous head
+	/// of pull request 7" - is moved by the next pass and by every other review of the same
+	/// pull request, and what it used to keep is collected; a ref named for the commit can only
+	/// ever say the one thing. A commit that is already gone is left out: there is nothing to
+	/// point a ref at.
 	/// </summary>
-	public async Task PinReviewHeadsAsync(string key, string head, string? previousHead, CancellationToken ct = default)
+	// ponytail: these refs are never removed, so every head ever reviewed stays in the object
+	// database. Drop the ones no state file names once the size of that is anybody's problem.
+	public async Task KeepCommitsAsync(IEnumerable<string> commits, CancellationToken ct = default)
 	{
-		await RunAsync(ct, "update-ref", $"refs/stampeded/review/{key}/head", head);
-		if (previousHead is not null)
-			await RunAsync(ct, "update-ref", $"refs/stampeded/review/{key}/prev", previousHead);
+		var kept = (await RunAsync(ct, "for-each-ref", "--format=%(refname)", "refs/stampeded/keep"))
+			.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+			.ToHashSet(StringComparer.Ordinal);
+		foreach (string commit in commits.Distinct(StringComparer.Ordinal))
+		{
+			if (!kept.Contains(KeepRef(commit)) && await HasCommitAsync(commit, ct))
+				await RunAsync(ct, "update-ref", KeepRef(commit), commit);
+		}
+	}
+
+	/// <summary>
+	/// Makes sure <paramref name="commit"/> is in the repository, asking the remote for it by
+	/// name when it is not - a host keeps a head that was force-pushed away for a long time
+	/// after every ref to it is gone. The answer is null when the commit is there, kept from
+	/// then on, and otherwise why it could not be had, in the words of whoever refused.
+	/// </summary>
+	public async Task<string?> RestoreCommitAsync(string commit, CancellationToken ct = default)
+	{
+		if (await HasCommitAsync(commit, ct))
+			return null;
+		try
+		{
+			await FetchCommitAsync(commit, KeepRef(commit), ct);
+			return null;
+		}
+		catch (RefusedException ex)
+		{
+			return ex.Message;
+		}
+		catch (ToolFailedException ex)
+		{
+			return ExternalTool.Explain(ex);
+		}
 	}
 
 	/// <summary>Updates the remote-tracking refs for every branch on the remote. Sync states are

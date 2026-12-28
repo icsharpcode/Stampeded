@@ -103,7 +103,7 @@ scroll out of a hunk into untouched code. See [git-and-diff.md](git-and-diff.md)
 | `~/.cache/stampeded/python-lsp/` | `LanguageServers` | a venv with basedpyright, installed on demand |
 | `$LOCALAPPDATA/stampeded/reviews/*.json` | `ReviewStateStore` | viewed flags, drafts, pass heads |
 | `$LOCALAPPDATA/stampeded/*.txt` | `UserData` | zoom, window placement, recent repos, preferences |
-| `refs/stampeded/review/<key>/head` | `GitService.PinReviewHeadsAsync` | pins the head a pass was read at, so a force-push cannot prune it |
+| `refs/stampeded/keep/<sha>` | `GitService.KeepCommitsAsync` | keeps every head a review was read at, so a force-push cannot prune it |
 | `refs/stampeded/pr/<N>` | `GitService.FetchPrHeadAsync` | the fetched PR head |
 | `refs/stampeded/merge-queue` (on origin) | `MergeQueueService` | the shared merge queue |
 
