@@ -403,6 +403,14 @@ public partial class MergeQueuePaneViewModel : Tool
 
 	static string Count(int n) => n == 1 ? "1 entry" : $"{n} entries";
 
+	/// <summary>Opens the row's pull request on the host. A row is a number and a title here;
+	/// whether its checks ran or who reviewed it is on that page.</summary>
+	public async Task OpenOnHostAsync(MergeQueueRow row)
+	{
+		if (await workspace.OpenPrOnHostAsync(row.Entry.Pr) is { Length: > 0 } problem)
+			State.Status = problem;
+	}
+
 	public async Task RemoveAsync(MergeQueueRow row)
 	{
 		// A row that has already left the queue is this window's record of it; taking it out is
