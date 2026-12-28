@@ -106,7 +106,9 @@ public partial class LogPaneViewModel : Tool
 			end++;
 		while (end < text.Length && char.IsDigit(text[end]))
 			end++;
-		return int.TryParse(text[start..end], out int exitCode) && exitCode != 0;
+		// The text was upper-cased by the caller, so the note is compared that way too.
+		return int.TryParse(text[start..end], out int exitCode) && exitCode != 0
+			&& !text.AsSpan(end).StartsWith(Core.Infra.ExternalTool.AcceptedExitNote, StringComparison.OrdinalIgnoreCase);
 	}
 }
 

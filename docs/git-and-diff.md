@@ -80,7 +80,10 @@ Non-obvious behaviour:
   whose `global.json` resolves a different SDK then gets foreign targets forced on it and fails
   restore with no output at all.
 - **Every invocation is logged** (`:65`): `argsText -> exit N (M ms)`, with the failure reason
-  appended when it failed. Args truncated at 160 characters.
+  appended when it failed. Args truncated at 160 characters. A non-zero code the caller passed in
+  `okExitCodes` is logged as `exit N, accepted`, and the Log pane does not paint that line as an
+  error: `git config --get` answers "not set" with exit 1, and that is not something to go looking
+  for.
 - `FailureReason` takes the first non-blank line of stderr, falling back to stdout (not every tool
   reports failure on stderr - `gh` in particular), capped at 200 chars.
 - **Cancellation kills the process tree** - CliWrap's behaviour, relied on rather than implemented.
