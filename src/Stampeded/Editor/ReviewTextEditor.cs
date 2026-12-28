@@ -37,7 +37,8 @@ namespace Stampeded.Editor
 	/// (a) listens for <see cref="ThemeManager.ThemeChanged"/> and forces a TextView redraw
 	///     so an already-rendered editor picks up the new palette without needing the user
 	///     to scroll or reselect;
-	/// (b) uses the themed editor background and selection highlight.
+	/// (b) uses the themed editor background and selection highlight;
+	/// (c) wraps long lines as <see cref="WordWrapPreference"/> says, where a view asks it to.
 	/// </summary>
 	public class ReviewTextEditor : TextEditor
 	{
@@ -47,6 +48,13 @@ namespace Stampeded.Editor
 		// apply to us — meaning no ScrollViewer is installed, scroll offsets stay 0,
 		// and Copy can't reach the editor's TextArea via the template lookup chain.
 		protected override Type StyleKeyOverride => typeof(TextEditor);
+
+		/// <summary>Set by a view whose editor wraps when the reader's setting says so. Not
+		/// every editor can: the two panes of a side-by-side diff stay aligned only while a
+		/// line is one row in both.</summary>
+		// ponytail: side by side never wraps. Wrapping it needs a row's height shared between
+		// the two panes, the way a comment thread's already is (ThreadRowHeight).
+		public bool FollowWordWrap { get; set; }
 
 		public ReviewTextEditor()
 		{
@@ -61,6 +69,8 @@ namespace Stampeded.Editor
 			TextArea.Bind(TextArea.SelectionBrushProperty, this.GetResourceObservable("Stampeded.EditorSelectionBrush"));
 			this.Bind(BackgroundProperty, this.GetResourceObservable("Stampeded.EditorBackground"));
 		}
+
+		void OnWordWrapChanged() => WordWrap = WordWrapPreference.Enabled;
 
 		void OnThemeChanged(object? sender, EventArgs e)
 		{
@@ -77,12 +87,18 @@ namespace Stampeded.Editor
 		{
 			base.OnAttachedToVisualTree(e);
 			ThemeManager.Current.ThemeChanged += OnThemeChanged;
+			if (FollowWordWrap)
+			{
+				WordWrapPreference.Changed += OnWordWrapChanged;
+				OnWordWrapChanged();
+			}
 			TextArea?.TextView?.Redraw();
 		}
 
 		protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
 		{
 			ThemeManager.Current.ThemeChanged -= OnThemeChanged;
+			WordWrapPreference.Changed -= OnWordWrapChanged;
 			base.OnDetachedFromVisualTree(e);
 		}
 	}

@@ -171,6 +171,9 @@
           <NativeMenuItem Header="Ignore Whitespace" CommandParameter="IgnoreWhitespaceItem"
                           Click="OnIgnoreWhitespace" ToggleType="CheckBox"
                           ToolTip="Hide changes consisting only of whitespace" />
+          <NativeMenuItem Header="Word Wrap" CommandParameter="WordWrapItem"
+                          Click="OnToggleWordWrap" ToggleType="CheckBox"
+                          ToolTip="Continue a long line on the next row in the unified diff. Side by side keeps one row per line, which is what keeps its two panes aligned" />
           <NativeMenuItem Header="Blame Margin  ( b )" CommandParameter="BlameItem" Click="OnToggleBlame" ToggleType="CheckBox" />
           <!-- A tab of its own rather than a mode of the diff: the diff shows the source, and a
                document is reviewed for both. Enabled only where there is something to render,
