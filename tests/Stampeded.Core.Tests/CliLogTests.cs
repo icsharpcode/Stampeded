@@ -35,4 +35,37 @@ public class CliLogTests
 			CliLog.Sink = previous;
 		}
 	}
+
+	[Test]
+	public async Task AnExitCodeTheCallerAcceptsIsNotLoggedLikeAFailure()
+	{
+		var previous = CliLog.Sink;
+		string dir = Path.Combine(Path.GetTempPath(), "stampeded-log-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(dir);
+		try
+		{
+			var seen = new List<string>();
+			CliLog.Sink = seen.Add;
+			// Not set anywhere, which git answers with exit 1 and no output.
+			string key = "stampeded.unset-" + Guid.NewGuid().ToString("N");
+
+			await ExternalTool.RunAsync("git", ["config", "--get", key], dir, okExitCodes: [1]);
+			Assert.That(seen.Last(l => l.Contains(key)), Does.Contain("-> exit 1, accepted ("));
+
+			try
+			{
+				await ExternalTool.RunAsync("git", ["config", "--get", key], dir);
+				Assert.Fail("exit 1 is a failure for a caller that did not accept it");
+			}
+			catch (ToolFailedException)
+			{
+			}
+			Assert.That(seen.Last(l => l.Contains(key)), Does.Contain("-> exit 1 ("));
+		}
+		finally
+		{
+			CliLog.Sink = previous;
+			TempDirectory.Delete(dir);
+		}
+	}
 }

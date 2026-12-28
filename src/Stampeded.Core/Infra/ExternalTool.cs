@@ -117,13 +117,22 @@ public static class ExternalTool
 		if (argsText.Length > 160)
 			argsText = argsText[..160] + "...";
 		bool failed = result.ExitCode != 0 && okExitCodes?.Contains(result.ExitCode) != true;
+		// A code the caller takes for an answer - git config's "not set", a diff's "they differ" -
+		// says so in the line. Bare, it reads as a failure to whoever is looking through the
+		// log for the one that was, and the Log pane would paint it as one.
 		if (logCommand)
-			CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode} ({watch.ElapsedMilliseconds} ms)"
+			CliLog.Write(exe, $"{argsText} -> exit {result.ExitCode}"
+				+ (result.ExitCode != 0 && !failed ? AcceptedExitNote : "")
+				+ $" ({watch.ElapsedMilliseconds} ms)"
 				+ (failed ? ": " + FailureReason(result.StandardError, result.StandardOutput) : ""));
 		if (failed)
 			throw new ToolFailedException(exe, result.ExitCode, result.StandardError, result.StandardOutput);
 		return result.StandardOutput;
 	}
+
+	/// <summary>What follows the exit code in the log line of a command that ended with a
+	/// non-zero code its caller accepts.</summary>
+	public const string AcceptedExitNote = ", accepted";
 
 	/// <summary>
 	/// What to put in front of a reader when a command failed. The exception's own message
