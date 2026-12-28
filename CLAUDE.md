@@ -138,11 +138,17 @@ supplied above wins over it, which is what keeps such a project readable (`Pytho
 A definition that lands outside the review - a package in that environment - opens read-only,
 the way a decompiled type does. It used to do nothing at all.
 
+Java is read through Eclipse JDT LS, found as `jdtls` on PATH or named by `STAMPEDED_JAVA_LSP`,
+and not installed for the reader. It differs from the other servers in two ways that have code:
+it keeps a locked index per project, so each side of a review gets its own `-data` directory
+under `~/.cache/stampeded/java-lsp` (removed once its checkout is gone); and it answers before
+it has imported the build, so its provider stays loading until the server says `ServiceReady`.
+
 Environment switches, all optional:
 
 - `STAMPEDED_SEMANTICS=lsp` reads C# through `Stampeded.RoslynLsp` instead of in process.
-- `STAMPEDED_PYTHON_LSP` / `STAMPEDED_CSHARP_LSP` name a server command line to use instead
-  of the search described above.
+- `STAMPEDED_PYTHON_LSP` / `STAMPEDED_CSHARP_LSP` / `STAMPEDED_CPP_LSP` / `STAMPEDED_JAVA_LSP`
+  name a server command line to use instead of the search described above.
 - `STAMPEDED_PYTHON_PATH` names the interpreter, for an environment none of the usual places
   would find.
 - `STAMPEDED_LSP_TRACE=1` logs every request with what came back, and asks the server for its

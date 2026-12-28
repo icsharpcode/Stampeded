@@ -529,8 +529,9 @@ Roslyn classification name, where `null` means "no colour of ours").
 
 ## LanguageServers
 
-`ExtensionsByLanguage` (`:17`) currently holds only `python: {.py, .pyi}`. It decides whether a
-review pays for a server at all (`ReviewWorkspace.LoadOtherLanguagesAsync`, `:2072`).
+`ExtensionsByLanguage` holds `python: {.py, .pyi}`, `cpp` (the C and C++ source and header
+extensions) and `java: {.java}`. It decides whether a review pays for a server at all
+(`ReviewWorkspace.LoadOtherLanguagesAsync`).
 
 ### Python lookup order - `Python()` (`:27`)
 
@@ -651,6 +652,86 @@ interpreter supplied via initialize and configuration wins over a project's `ven
 test builds a worktree with `[tool.pyright] venvPath="." venv=".venv"` (pointing at nothing) plus a
 separate clone whose `.venv` holds `mylib`, and asserts that go-to-definition on `mylib.hello` still
 lands in `mylib`.
+
+### Java - `Java()` and `JavaAt()`
+
+Java is read through **Eclipse JDT LS**. The search is `STAMPEDED_JAVA_LSP`, then `jdtls` on PATH -
+the name its distributions and every package manager install it under. Nothing is installed on the
+reader's behalf: the server is a 50 MB archive that needs a JDK of its own, and fetching it would
+take an HTTP client or a download tool this application does not otherwise use. Without one the
+review says there are no Java semantics and shows the Log pane, which names what it looked for.
+
+#### Installing jdtls
+
+It needs **Java 21 or newer** and **Python 3**: the `jdtls` launcher in the archive is a Python
+script, which finds `java` through `JAVA_HOME` or PATH and refuses an older one.
+
+1. Unpack Eclipse JDT LS somewhere that stays:
+
+   ```bash
+   mkdir -p ~/.local/share/jdtls
+   curl -L https://download.eclipse.org/jdtls/snapshots/jdt-language-server-latest.tar.gz \
+     | tar -xz -C ~/.local/share/jdtls
+   ```
+
+   That is the latest build. A released one is an archive from
+   `https://download.eclipse.org/jdtls/milestones/`.
+
+2. Let the review find it, one of:
+
+   - the launcher on PATH: `ln -s ~/.local/share/jdtls/bin/jdtls ~/.local/bin/jdtls`, or into any
+     other directory PATH names;
+   - or its path in the environment: `export STAMPEDED_JAVA_LSP=$HOME/.local/share/jdtls/bin/jdtls`.
+     The value is a command line split at spaces, so the path cannot contain one.
+
+3. Start the application from an environment that has that PATH or variable, and open a review
+   that changes a `.java` file. The Log pane says `[jdtls] server: ...` with the path it settled on,
+   and the status bar shows the server starting. The first review of a repository takes longer,
+   while the build is imported.
+
+On macOS `brew install jdtls` does steps 1 and 2. On Windows the archive's launcher is
+`bin\jdtls.bat`, which needs Python as well; a directory on PATH that holds it is enough, because the
+lookup tries PATHEXT's extensions.
+
+Removing it is deleting that directory and the link. What the review itself wrote is under
+`~/.cache/stampeded/java-lsp`.
+
+Three things about this server differ from the others, and each has a line of code that answers it:
+
+- **It keeps an index, and locks it.** JDT LS writes what it learned about a project into a `-data`
+  directory, and takes that directory for the project it was started in last. The two sides of a
+  review are two processes on two checkouts, so `JavaAt(spec, root)` appends `-data
+  <cache>/java-lsp/<checkout>-<hash of its path>` to whichever command line was found - last, where
+  it wins over one a configured command already carries. `TryStartLanguageAsync` takes that as
+  `atCheckout` and calls it once per side.
+- **The index outlives the checkout.** A review worktree is per commit, so there would be one index
+  per commit ever read, at tens of megabytes each. Each directory records its checkout in
+  `stampeded-root.txt`, and `JavaAt` deletes the ones whose checkout no longer exists (through
+  `DirectoryTree.Delete`, so nothing is followed out of the cache). Asserted by
+  `JavaLspTests.EachCheckoutGetsAnIndexOfItsOwnAndLosesItWithTheCheckout`.
+- **It answers `initialize` before it has read anything.** It then imports the Maven or Gradle
+  build, and until that is done every answer is empty - which would read as "no definition found".
+  `LspServerSpec.AnnouncesReadiness` makes the provider start in `Loading`; the server's
+  `language/status` notification of type `ServiceReady` makes it `Ready`, and the `Starting`
+  messages before it become the state detail. Ready is final: the server goes on reporting
+  background work through the same notification.
+
+That last point needed something from the connection. A provider is created after `initialize`
+returns, on a thread that may be busy, and a notification with nobody subscribed used to be
+dropped - so the one `ServiceReady` could be said to nobody, and the provider would wait for
+ever. `LspConnection.Notification` keeps what arrives before the first subscriber and hands it over
+on subscription.
+
+Importing a build is not free and not passive: the first open of a repository downloads its
+dependencies, and a Gradle import runs the build scripts of the revision under review - the same
+trust a C# review already extends to a restore and a design-time build.
+
+Known gaps: a definition inside a library or the JDK comes back as a `jdt://` URI, which is not a
+file and is not opened (it would take JDT LS's `java/classFileContents` extension), and hover text
+is the server's markdown shown as text.
+
+The integration test (`JavaLspTests.JdtlsSaysWhenItIsReadyAndThenResolvesACallAcrossFiles`) talks to
+the real server and is skipped where `jdtls` is not installed.
 
 ## Stampeded.RoslynLsp
 

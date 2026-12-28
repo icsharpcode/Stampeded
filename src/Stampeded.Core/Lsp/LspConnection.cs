@@ -9,7 +9,16 @@ using Stampeded.Core.Infra;
 namespace Stampeded.Core.Lsp;
 
 /// <summary>What to run to get a language server, and what to call it in the log.</summary>
-public sealed record LspServerSpec(string Name, string Executable, IReadOnlyList<string> Arguments);
+public sealed record LspServerSpec(string Name, string Executable, IReadOnlyList<string> Arguments)
+{
+	/// <summary>
+	/// The server answers <c>initialize</c> before it has read the project, and says when it
+	/// has with a <c>language/status</c> notification - Eclipse JDT LS, which imports a Maven
+	/// or Gradle build first. Until then its answers are empty, which reads as "no definition
+	/// found" unless the provider knows to call that loading.
+	/// </summary>
+	public bool AnnouncesReadiness { get; init; }
+}
 
 /// <summary>
 /// A language server as a child process, spoken to in JSON-RPC over its stdin and stdout.
@@ -47,8 +56,37 @@ public sealed class LspConnection : IDisposable
 	int nextId;
 	bool disposed;
 
-	/// <summary>Server-initiated notifications: diagnostics, progress, log messages.</summary>
-	public event Action<string, JsonElement>? Notification;
+	readonly object notificationGate = new();
+	Action<string, JsonElement>? notification;
+	List<(string Method, JsonElement Parameters)>? unheard = [];
+
+	/// <summary>
+	/// Server-initiated notifications: diagnostics, progress, log messages.
+	///
+	/// What arrives before anyone listens is kept and handed to the first listener. A server
+	/// starts talking as soon as it has answered <c>initialize</c>, and whoever is going to
+	/// listen is only created after that - on a thread that may be busy drawing a diff - so
+	/// a server's one "ready" could otherwise be said to nobody. The kept ones are replayed
+	/// outside the lock, so a live one can overtake them: a listener must not let an earlier
+	/// state undo a later one.
+	/// </summary>
+	public event Action<string, JsonElement>? Notification {
+		add {
+			List<(string Method, JsonElement Parameters)>? missed;
+			lock (notificationGate)
+			{
+				notification += value;
+				missed = unheard;
+				unheard = null;
+			}
+			foreach (var (method, parameters) in missed ?? [])
+				value?.Invoke(method, parameters);
+		}
+		remove {
+			lock (notificationGate)
+				notification -= value;
+		}
+	}
 
 	/// <summary>Whatever the server answered <c>initialize</c> with, for capability checks.</summary>
 	public JsonElement Capabilities { get; private set; }
@@ -387,7 +425,18 @@ public sealed class LspConnection : IDisposable
 		{
 			CliLog.Write(spec.Name, logText.GetString() ?? "");
 		}
-		Notification?.Invoke(name, message.TryGetProperty("params", out var parameters) ? parameters : default);
+		var notified = message.TryGetProperty("params", out var parameters) ? parameters : default;
+		Action<string, JsonElement>? listeners;
+		lock (notificationGate)
+		{
+			if (unheard is not null)
+			{
+				unheard.Add((name, notified));
+				return;
+			}
+			listeners = notification;
+		}
+		listeners?.Invoke(name, notified);
 	}
 
 	/// <summary>

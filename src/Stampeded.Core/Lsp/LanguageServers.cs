@@ -20,7 +20,71 @@ public static class LanguageServers
 			["cpp"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
 				".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
 			},
+			["java"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".java" },
 		};
+
+	/// <summary>
+	/// The Java server to run, or null when there is none to run: Eclipse JDT LS, which its
+	/// distributions put on PATH as <c>jdtls</c>. <c>STAMPEDED_JAVA_LSP</c> overrides the
+	/// search with a command line of its own. Either is completed per checkout by
+	/// <see cref="JavaAt"/>.
+	/// </summary>
+	public static LspServerSpec? Java()
+	{
+		if (FromEnvironment("STAMPEDED_JAVA_LSP") is { } configured)
+			return configured with { AnnouncesReadiness = true };
+		if (OnPath("jdtls") is not { } jdtls)
+		{
+			CliLog.Write("jdtls", "no Java language server on PATH - Eclipse JDT LS is the one "
+				+ "this looks for, under the name jdtls");
+			return null;
+		}
+		CliLog.Write("jdtls", $"server: {jdtls} (on PATH)");
+		return new LspServerSpec("jdtls", jdtls, []) { AnnouncesReadiness = true };
+	}
+
+	const string JavaRootMarker = "stampeded-root.txt";
+
+	/// <summary>
+	/// The Java server for one checkout. JDT LS keeps what it learned about a project in a
+	/// directory of its own, locks it, and takes it for the one it was started in last - so
+	/// the two sides of a review, which are two processes on two checkouts, each need theirs.
+	/// It is given last, where it wins over one the command line already named.
+	///
+	/// The directory is under this tool's cache and records which checkout it belongs to, so
+	/// the ones whose checkout has since been removed are deleted here instead of collecting,
+	/// one per commit ever reviewed.
+	/// </summary>
+	public static LspServerSpec JavaAt(LspServerSpec spec, string root)
+		=> JavaAt(spec, root, CachePath.For("java-lsp"));
+
+	/// <summary>The same, with the directory the indexes are kept under named by the caller.</summary>
+	public static LspServerSpec JavaAt(LspServerSpec spec, string root, string cache)
+	{
+		string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+			System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(root))))[..12];
+		string data = Path.Combine(cache, $"{Path.GetFileName(Path.TrimEndingDirectorySeparator(root))}-{key}");
+		try
+		{
+			foreach (string other in Directory.Exists(cache) ? Directory.GetDirectories(cache) : [])
+			{
+				string marker = Path.Combine(other, JavaRootMarker);
+				if (other != data && File.Exists(marker) && !Directory.Exists(File.ReadAllText(marker).Trim()))
+				{
+					DirectoryTree.Delete(other);
+					CliLog.Write("jdtls", $"removed the index of a checkout that is gone: {other}");
+				}
+			}
+			Directory.CreateDirectory(data);
+			File.WriteAllText(Path.Combine(data, JavaRootMarker), Path.GetFullPath(root));
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			CliLog.WriteException("jdtls", $"could not tidy {cache}", ex);
+		}
+		CliLog.Write(spec.Name, $"index for {root}: {data}");
+		return spec with { Arguments = [.. spec.Arguments, "-data", data] };
+	}
 
 	/// <summary>
 	/// The C/C++ server to run, or null when there is none to run. <c>STAMPEDED_CPP_LSP</c>

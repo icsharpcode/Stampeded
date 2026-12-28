@@ -101,6 +101,7 @@ scroll out of a hunk into untouched code. See [git-and-diff.md](git-and-diff.md)
 | `~/.cache/stampeded/worktrees/<repo>/<sha9>` | `WorktreeManager` | detached review checkouts, LRU-capped at 6 |
 | `~/.cache/stampeded/prs/<repo>_pr<N>.json` | `PrCache` | the snapshot that lets a review open offline |
 | `~/.cache/stampeded/python-lsp/` | `LanguageServers` | a venv with basedpyright, installed on demand |
+| `~/.cache/stampeded/java-lsp/<checkout>-<hash>` | `LanguageServers.JavaAt` | Eclipse JDT LS's index of one checkout; removed once that checkout is gone |
 | `$LOCALAPPDATA/stampeded/reviews/*.json` | `ReviewStateStore` | viewed flags, drafts, pass heads |
 | `$LOCALAPPDATA/stampeded/*.txt` | `UserData` | zoom, window placement, recent repos, preferences |
 | `refs/stampeded/keep/<sha>` | `GitService.KeepCommitsAsync` | keeps every head a review was read at, so a force-push cannot prune it |
@@ -117,7 +118,7 @@ All optional.
 | --- | --- |
 | `STAMPEDED_PR_HOST=github\|azdo` | override the host decided from origin's URL |
 | `STAMPEDED_SEMANTICS=lsp` | read C# through `Stampeded.RoslynLsp` instead of in process |
-| `STAMPEDED_PYTHON_LSP` / `STAMPEDED_CSHARP_LSP` | a server command line to use instead of the search |
+| `STAMPEDED_PYTHON_LSP` / `STAMPEDED_CSHARP_LSP` / `STAMPEDED_CPP_LSP` / `STAMPEDED_JAVA_LSP` | a server command line to use instead of the search |
 | `STAMPEDED_PYTHON_PATH` | the interpreter, for an environment none of the usual places would find |
 | `STAMPEDED_LSP_TRACE=1` | log every request with what came back, and ask the server for trace-level logging. **This is the thing to turn on when a review reads a language on one machine and not on another.** |
 | `STAMPEDED_HARNESS=1` | listen for screenshot and input requests (`ScreenshotWatcher`). Off otherwise: a request can press any button in the window, and the trigger file is writable by every local process |
