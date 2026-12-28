@@ -1085,6 +1085,73 @@ public class StartDocumentViewModel : Document
 			workspace.OpenUrlAsync(path).HandleExceptions();
 	}
 
+	/// <summary>
+	/// Deletes every local branch that is already in the default branch, after saying which.
+	/// Git has the last word on each one: they go with `git branch -d`, which keeps a branch
+	/// it does not consider merged, and the ones it kept are reported with its reason.
+	///
+	/// Left out before git is asked: the default branch itself, which -d would happily delete
+	/// from a checkout that contains it, and a branch some checkout holds, which it never
+	/// would. A rebase-merged branch is left out too - its commits are not in the default
+	/// branch, only their patches are, and that is exactly what -d refuses.
+	/// </summary>
+	public async Task DeleteMergedBranchesAsync()
+	{
+		await ReloadRefsAsync();
+		// What the merged set is read against could not be found - no remote, or its default
+		// branch not fetched. "Nothing is merged" would be a guess presented as a finding.
+		if (State.RefsStatus is { Length: > 0 } unknown)
+		{
+			workspace.PostStatus($"Cannot tell which branches are merged: {unknown}");
+			return;
+		}
+		var merged = rawBranches.Select(b => b.Name)
+			.Where(name => mergedBranches.Contains(name) && name != defaultBranch)
+			.ToList();
+		var candidates = merged.Where(name => !worktreeByBranch.ContainsKey(name)).ToList();
+		int held = merged.Count - candidates.Count;
+		string heldNote = held == 0 ? ""
+			: $" {held} more {(held == 1 ? "is" : "are")} merged but checked out, and {(held == 1 ? "stays" : "stay")}.";
+		if (candidates.Count == 0)
+		{
+			workspace.PostStatus($"No local branch is merged into {defaultBranch} and free to delete.{heldNote}");
+			return;
+		}
+		string count = candidates.Count == 1 ? "1 branch" : $"{candidates.Count} branches";
+		if (ReviewWorkspace.MainWindowOrNull() is { } owner)
+		{
+			const int Shown = 20;
+			string list = string.Join("\n", candidates.Take(Shown).Select(name => "    " + name))
+				+ (candidates.Count > Shown ? $"\n    ... and {candidates.Count - Shown} more" : "");
+			bool go = await new ConfirmWindow("Delete merged branches",
+				$"{count} already in {defaultBranch} would be deleted here, not on the remote:\n\n{list}\n\n"
+					+ "Each goes with `git branch -d`, so git keeps any it does not consider merged, "
+					+ $"and those are reported.{heldNote}",
+				$"Delete {count}").ShowDialog<bool>(owner);
+			if (!go)
+				return;
+		}
+		IReadOnlyList<SafeBranchDeletion> results;
+		using (workspace.Busy.Begin($"Deleting {count}", lifetimeCts.Token, out var ct))
+			results = await workspace.Git.DeleteBranchesIfMergedAsync(candidates, ct);
+		await ReloadRefsAsync();
+		workspace.PostStatus(DescribeBulkDeletion(results, candidates.Count) + heldNote);
+	}
+
+	/// <summary>Which of the possible outcomes occurred: all gone, some kept by git and why,
+	/// or stopped part-way.</summary>
+	static string DescribeBulkDeletion(IReadOnlyList<SafeBranchDeletion> results, int asked)
+	{
+		int deleted = results.Count(r => r.Deleted);
+		var kept = results.Where(r => !r.Deleted).ToList();
+		string text = $"Deleted {deleted} merged {(deleted == 1 ? "branch" : "branches")}.";
+		if (kept.Count > 0)
+			text += $" Git kept {kept.Count}: " + string.Join("; ", kept.Select(r => $"{r.Branch} ({r.Refusal})")) + ".";
+		if (results.Count < asked)
+			text += $" Stopped before the other {asked - results.Count}.";
+		return text;
+	}
+
 	/// <summary>Deletes a branch that is already in the default branch. Offered only for
 	/// those, so there is nothing to lose; the commit it pointed at is reported anyway,
 	/// since that is all it takes to put the branch back.</summary>

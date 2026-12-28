@@ -49,6 +49,24 @@ public class GitMergeStateTests
 	}
 
 	[Test]
+	public async Task BulkDeletionRemovesWhatGitCallsMergedAndKeepsTheRestWithItsReason()
+	{
+		await Git("branch", "already-in");
+		await Git("checkout", "--quiet", "-b", "ahead");
+		await Commit("ahead.txt", "ahead");
+		await Git("checkout", "--quiet", "main");
+		var git = new GitService(repo);
+
+		var results = await git.DeleteBranchesIfMergedAsync(["already-in", "ahead", "main"]);
+
+		Assert.That(results.Select(r => (r.Branch, r.Deleted)), Is.EqualTo(new[] {
+			("already-in", true), ("ahead", false), ("main", false),
+		}));
+		Assert.That(results[1].Refusal, Does.Contain("not fully merged"));
+		Assert.That((await git.ListBranchesAsync()).Select(b => b.Name), Is.EquivalentTo(new[] { "ahead", "main" }));
+	}
+
+	[Test]
 	public async Task RecognisesARebaseMergedBranch()
 	{
 		await Git("checkout", "--quiet", "-b", "topic");

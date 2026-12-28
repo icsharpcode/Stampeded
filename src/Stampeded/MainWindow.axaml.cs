@@ -385,6 +385,13 @@ public partial class MainWindow : Window
 	}
 	void OnPruneWorktrees(object? s, EventArgs e) => App.Workspace?.PruneWorktreeCacheAsync().HandleExceptions();
 
+	// On the start page, which is where the branches are listed and where the outcome is said.
+	void OnDeleteMergedBranches(object? s, EventArgs e)
+	{
+		App.Workspace?.OpenStart();
+		App.Workspace?.StartPage?.DeleteMergedBranchesAsync().HandleExceptions();
+	}
+
 	/// <summary>The repositories opened before. A menu item has no ItemsSource to bind the list
 	/// to, so it is built when the menu opens, from the file: the start page can take a
 	/// repository off the list while this window is open.</summary>

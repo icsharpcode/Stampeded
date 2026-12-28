@@ -43,6 +43,13 @@ public sealed record PushResult(PushOutcome Outcome, string Sha);
 /// when one held the branch.</summary>
 public sealed record BranchDeletion(string Sha, string? RemovedWorktree, string? KeptWorktree = null, string? DetachedCommit = null);
 
+/// <summary>What became of one branch that was only to go if git agreed it was merged:
+/// deleted, or kept with what git said.</summary>
+public sealed record SafeBranchDeletion(string Branch, string? Refusal)
+{
+	public bool Deleted => Refusal is null;
+}
+
 public enum DirtyWorktreeDisposition
 {
 	Refuse,
@@ -867,6 +874,36 @@ public sealed class GitService(string repoPath)
 		}
 		await RunAsync(ct, "branch", "-D", branch);
 		return new BranchDeletion(sha, removedWorktree, keptWorktree, detachedCommit);
+	}
+
+	/// <summary>
+	/// Deletes each branch with `git branch -d` and nothing stronger, and says which ones git
+	/// kept and why. This is for clearing out many at once, where nobody looks at each: -d
+	/// refuses a branch whose commits are not all in its upstream (or in HEAD when it has
+	/// none), and one that a checkout holds. A refusal costs a line in the report; a branch
+	/// deleted on a wrong guess costs somebody's work. <see cref="DeleteBranchAsync"/> argues
+	/// the other way, for the one branch a reader picked and was shown the state of.
+	/// </summary>
+	public async Task<IReadOnlyList<SafeBranchDeletion>> DeleteBranchesIfMergedAsync(
+		IEnumerable<string> branches, CancellationToken ct = default)
+	{
+		var results = new List<SafeBranchDeletion>();
+		foreach (string branch in branches)
+		{
+			// Between branches, never inside one: what is reported as done is done.
+			if (ct.IsCancellationRequested)
+				break;
+			try
+			{
+				await RunAsync(CancellationToken.None, "branch", "-d", "--", branch);
+				results.Add(new SafeBranchDeletion(branch, null));
+			}
+			catch (ToolFailedException ex)
+			{
+				results.Add(new SafeBranchDeletion(branch, ExternalTool.Explain(ex)));
+			}
+		}
+		return results;
 	}
 
 	async Task<string> CommitAndDetachWorktreeAsync(string path, string branch, CancellationToken ct)
