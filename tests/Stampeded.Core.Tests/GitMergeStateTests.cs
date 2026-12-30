@@ -193,8 +193,18 @@ public class GitMergeStateTests
 
 		// Merged says the commits are safe elsewhere. It says nothing about this, so the
 		// deletion has to fail as a whole rather than take the directory with it.
-		Assert.That(async () => await new GitService(repo).DeleteBranchAsync("already-in"),
-			Throws.InstanceOf<ToolFailedException>());
+		DirtyWorktreeException? refused = null;
+		try
+		{
+			await new GitService(repo).DeleteBranchAsync("already-in");
+		}
+		catch (DirtyWorktreeException ex)
+		{
+			refused = ex;
+		}
+		Assert.That(refused, Is.Not.Null);
+		Assert.That(refused!.Status, Is.EqualTo(kind == "modified" ? " M base.txt" : "?? scratch.txt"),
+			"the refusal carries what is in the way, as git status lists it");
 
 		Assert.That(await File.ReadAllTextAsync(file), Is.EqualTo("work in progress"));
 		Assert.That(Directory.Exists(worktree), Is.True);

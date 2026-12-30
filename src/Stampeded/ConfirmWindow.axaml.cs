@@ -9,6 +9,7 @@ public partial class ConfirmWindow : Window
 	object? confirmResult = true;
 	object? alternateResult;
 	object? cancelResult = false;
+	Action? action;
 
 	public ConfirmWindow()
 	{
@@ -48,6 +49,27 @@ public partial class ConfirmWindow : Window
 	}
 
 	public bool OptionChecked => OptionCheck.IsChecked == true;
+
+	/// <summary>Puts a listing under the message - the files a deletion would take, say - in
+	/// a box that scrolls instead of growing the dialog. Nothing is shown for an empty one.</summary>
+	public ConfirmWindow WithDetails(string details)
+	{
+		DetailsText.Text = details;
+		DetailsBox.IsVisible = details.Length > 0;
+		return this;
+	}
+
+	/// <summary>Adds a button that does something and leaves the question open: a way to go
+	/// and look at what is being asked about before answering.</summary>
+	public ConfirmWindow WithAction(string label, Action action)
+	{
+		this.action = action;
+		ActionButton.Content = label;
+		ActionButton.IsVisible = true;
+		return this;
+	}
+
+	void OnAction(object? sender, RoutedEventArgs e) => action?.Invoke();
 
 	void OnConfirm(object? sender, RoutedEventArgs e) => Close(confirmResult);
 

@@ -58,10 +58,14 @@ public enum DirtyWorktreeDisposition
 }
 
 /// <summary>A worktree could not be removed because it contains work git would discard.</summary>
-public sealed class DirtyWorktreeException(string path, string message)
+public sealed class DirtyWorktreeException(string path, string status, string message)
 	: ToolFailedException("git", RefusedException.Refused, message, "", message)
 {
 	public string Path { get; } = path;
+
+	/// <summary>What is in the way, as <c>git status --porcelain</c> lists it: whoever is
+	/// asked whether to discard it should not have to go and look first.</summary>
+	public string Status { get; } = status;
 }
 
 public enum RebaseOutcome
@@ -949,7 +953,7 @@ public sealed class GitService(string repoPath)
 					"git", ["status", "--porcelain", "--ignore-submodules=none"], path, ct);
 				if (status.Trim().Length > 0)
 				{
-					throw new DirtyWorktreeException(path,
+					throw new DirtyWorktreeException(path, status.TrimEnd(),
 						$"'{path}' contains modified or untracked files, and deleting it would delete them. "
 						+ "Nothing was deleted.");
 				}
