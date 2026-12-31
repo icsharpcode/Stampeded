@@ -57,6 +57,7 @@ public class ChecksPaneViewModel : Tool
 		if (workspace.CurrentPr is not { } pr)
 		{
 			Items.Replace(rows);
+			State.Status = "Open a pull request to load its checks.";
 			return;
 		}
 		State.Status = $"Loading checks for #{pr.Number}...";

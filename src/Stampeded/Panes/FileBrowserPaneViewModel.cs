@@ -14,6 +14,10 @@ public sealed partial class FileBrowserState : ObservableObject
 {
 	[ObservableProperty]
 	string status = "Open a review to browse its head worktree.";
+
+	/// <summary>Which checkout the tree shows, for the heading above it.</summary>
+	[ObservableProperty]
+	string? location;
 }
 
 public sealed class FsNode(string absPath, bool isDirectory) : SharpTreeNode
@@ -109,6 +113,7 @@ public partial class FileBrowserPaneViewModel : Tool
 		currentRoot = root;
 		Root = null;
 		rootNode = null;
+		State.Location = null;
 		if (root is null || !Directory.Exists(root))
 		{
 			State.Status = "Open a review to browse its head worktree.";
@@ -116,7 +121,8 @@ public partial class FileBrowserPaneViewModel : Tool
 		}
 		rootNode = new FsNode(root, isDirectory: true) { LazyLoading = true, Activated = Open };
 		Root = rootNode;
-		State.Status = $"Head worktree: {root}. Double-click a file to open it.";
+		State.Location = root;
+		State.Status = "";
 	}
 
 	/// <summary>Expands to and selects a repo-relative file, for selection sync.</summary>

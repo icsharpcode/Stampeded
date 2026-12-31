@@ -13,12 +13,19 @@ namespace Stampeded.Panes;
 
 public sealed partial class MergeQueueState : ObservableObject
 {
+	/// <summary>What the last refresh or command came to.</summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Line))]
 	string status = "Open a pull request to add it to the merge queue.";
 
-	/// <summary>Who is merging right now, or what becomes of the queue if nobody is.</summary>
+	/// <summary>Who is merging right now, or what becomes of the queue if nobody is. Empty
+	/// when the status already says all there is - an empty queue nobody watches.</summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Line))]
 	string holder = "";
+
+	/// <summary>Both, as the one line the pane shows.</summary>
+	public string Line => Holder.Length == 0 ? Status : $"{Status}  {Holder}";
 
 	/// <summary>Whether this window is taking turns at the head of the queue. Off, the pane is
 	/// a list somebody refreshes; on, it is the thing that merges.</summary>
@@ -605,12 +612,14 @@ public partial class MergeQueuePaneViewModel : Tool
 		if (drained)
 		{
 			return document.Entries.Count == 0
-				? "Empty. A workflow on GitHub merges what is queued here, so nothing has to stay open."
+				? "A workflow on GitHub merges what is queued here, so nothing has to stay open."
 				: $"A workflow on GitHub is merging these; #{document.Entries[0].Pr} has waited "
 					+ $"{Ago(document.Entries[0].At)}. Nothing has to stay open.";
 		}
+		// The status line counts the queue, so an empty one nobody is merging has nothing left
+		// to say here.
 		if (document.Entries.Count == 0 && pending is null)
-			return "The queue is empty.";
+			return "";
 		if (State.Driving)
 			return $"Driving: this window takes the front of the queue every {DriveInterval.TotalSeconds:0}s.";
 		if (document.Entries.Count == 0)

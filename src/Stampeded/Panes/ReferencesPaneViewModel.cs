@@ -20,6 +20,8 @@ public sealed record ReferenceRow(ReferenceItem Item)
 {
 	// '*' marks hits on lines this PR adds/changes - the reviewer's primary question.
 	public string Display => $"{(Item.InChangedLine ? "*" : " ")} {Item.RelPath}:{Item.Line}  {Item.Preview}";
+
+	public string Tip => $"{Item.RelPath}:{Item.Line}" + (Item.InChangedLine ? "\n* On a line this change adds or modifies" : "");
 }
 
 /// <summary>
@@ -39,8 +41,8 @@ public class ReferencesPaneViewModel : Tool
 		workspace.ReferencesAvailable += OnReferences;
 		workspace.SemanticsChanged += OnSemanticsChanged;
 		workspace.ReviewReset += () => Dispatcher.UIThread.Post(() => {
-			// The rows name files and lines of the review that answered, and the status line
-			// says what the symbol was. Neither means anything in the next one.
+			// The rows name files and lines of the review that answered, which mean nothing in
+			// the next one.
 			Items.Clear();
 			State.Status = "Shift+F12 on a symbol lists its references here.";
 		});
@@ -75,7 +77,7 @@ public class ReferencesPaneViewModel : Tool
 		Items.Clear();
 		foreach (var item in items)
 			Items.Add(new ReferenceRow(item));
-		State.Status = $"{items.Count} reference(s) to '{symbolName}'; * = on a changed line.";
+		State.Status = $"No references to '{symbolName}'.";
 	}
 
 	public void Open(ReferenceRow row)

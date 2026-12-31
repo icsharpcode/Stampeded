@@ -3,16 +3,18 @@
              xmlns:panes="using:Stampeded.Panes"
              x:Class="Stampeded.Panes.ReferencesPaneView"
              x:DataType="panes:ReferencesPaneViewModel">
-  <DockPanel>
-    <TextBlock DockPanel.Dock="Top" Margin="6,4" Opacity="0.7" TextWrapping="Wrap"
-               Text="{Binding State.Status}" />
+  <Panel>
     <ListBox x:Name="ReferenceList" ItemsSource="{Binding Items}" DoubleTapped="OnDoubleTapped"
              FontFamily="monospace" FontSize="12">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="panes:ReferenceRow">
-          <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding Tip}" />
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-  </DockPanel>
+    <!-- In the list, where the rows would be: it says why there are none. -->
+    <TextBlock Margin="8,6" Opacity="0.7" TextWrapping="Wrap" IsHitTestVisible="False"
+               Text="{Binding State.Status}" IsVisible="{Binding !Items.Count}" />
+  </Panel>
 </UserControl>

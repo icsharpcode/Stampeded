@@ -99,10 +99,11 @@ public class CommitsPaneViewModel : Tool
 		if (workspace.Scopes.ReviewRange is null)
 		{
 			ShowRows(rows);
+			State.Status = "Open a review to list its commits.";
 			return;
 		}
-		// With a commit selected, the line describes that commit.
-		if (State.SelectedCommit is null)
+		// Only over an empty list: a re-read of one on screen would push it down and back up.
+		if (Commits.Count == 0)
 			State.Status = "Loading commits...";
 		try
 		{
@@ -122,12 +123,9 @@ public class CommitsPaneViewModel : Tool
 			foreach (var commit in commits)
 				rows.Add(new CommitRow(commit));
 			ShowRows(rows);
+			// With a commit selected, the line belongs to what reading its files came to.
 			if (State.SelectedCommit is null)
-			{
-				State.Status = $"{commits.Count} commit(s) in the review range"
-					+ (rows.Count > commits.Count ? ", plus uncommitted work" : "")
-					+ ". Select one to see its files.";
-			}
+				State.Status = rows.Count == 0 ? "No commits in the review range." : "";
 		}
 		catch (ToolFailedException ex)
 		{
@@ -200,7 +198,7 @@ public class CommitsPaneViewModel : Tool
 			rows.Add(new CommitFileRow("", status, file.Path));
 		}
 		CommitFiles.Replace(rows);
-		State.Status = $"Uncommitted in {dirty}  -  {files.Count} file(s); double-click to open.";
+		State.Status = "";
 	}
 
 	async Task LoadFilesAsync(CommitInfo commit)
@@ -211,7 +209,7 @@ public class CommitsPaneViewModel : Tool
 			var files = await workspace.Git.DiffNameStatusAsync($"{commit.Sha}^", commit.Sha);
 			foreach (var (status, path) in files)
 				rows.Add(new CommitFileRow(commit.Sha, status, path));
-			State.Status = $"{commit.ShortSha} {commit.Subject}  -  {files.Count} file(s); double-click to open.";
+			State.Status = "";
 		}
 		catch (ToolFailedException)
 		{
