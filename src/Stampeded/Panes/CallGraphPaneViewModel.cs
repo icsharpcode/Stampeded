@@ -206,7 +206,7 @@ public partial class CallGraphPaneViewModel : Tool
 	void SetRoot(ReviewWorkspace.CallRoot value)
 	{
 		currentRoot = value;
-		State.Status = $"{value.Display}: expand either direction, at any level. Double-click to jump.";
+		State.Status = "";
 		var item = new ReviewWorkspace.CallGraphItem(
 			new CallNode(value.Display, "", value.RelPath, value.Line, value.Column, []),
 			value.RelPath, value.OldSide, IsChanged: false, []);

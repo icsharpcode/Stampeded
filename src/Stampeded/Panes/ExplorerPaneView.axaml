@@ -155,7 +155,19 @@
     </DockPanel>
     <GridSplitter Grid.Row="2" Height="4" HorizontalAlignment="Stretch" Background="#30808080" />
     <DockPanel Grid.Row="3">
-      <TextBlock DockPanel.Dock="Top" Classes="section" Text="REPOSITORY" />
+      <!-- The path is cut at the front: its end is what tells two checkouts apart. The brackets
+           are texts of their own so that the cut cannot take one of them. -->
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" HorizontalAlignment="Left"
+            Background="Transparent" ToolTip.Tip="{Binding Browser.State.Location}">
+        <TextBlock Classes="section" Text="REPOSITORY" />
+        <DockPanel Grid.Column="1" IsVisible="{Binding Browser.State.Location, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock DockPanel.Dock="Left" Classes="section" FontWeight="Normal" Text="(" />
+          <TextBlock Classes="section" FontWeight="Normal" Margin="0,4,0,2"
+                     TextTrimming="LeadingCharacterEllipsis" Text="{Binding Browser.State.Location}" />
+        </DockPanel>
+        <TextBlock Grid.Column="2" Classes="section" FontWeight="Normal" Margin="0,4,6,2" Text=")"
+                   IsVisible="{Binding Browser.State.Location, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </Grid>
       <panes:FileBrowserPaneView x:Name="BrowserSection" DataContext="{Binding Browser}" />
     </DockPanel>
   </Grid>

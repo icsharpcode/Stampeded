@@ -82,8 +82,7 @@ public class RunPaneViewModel : Tool
 			Projects.Add(project);
 		if (State.SelectedProject is null || !Projects.Contains(State.SelectedProject))
 			State.SelectedProject = executables.FirstOrDefault();
-		if (Projects.Count > 0)
-			State.Status = $"{executables.Count} executable project(s) found in the worktree.";
+		State.Status = Projects.Count == 0 ? "No project to run in this worktree." : "";
 	}
 
 	static (List<string> Executables, List<string> Libraries) ProjectsIn(string worktree)

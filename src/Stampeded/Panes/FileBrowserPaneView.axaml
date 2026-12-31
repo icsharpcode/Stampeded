@@ -5,8 +5,10 @@
              x:Class="Stampeded.Panes.FileBrowserPaneView"
              x:DataType="panes:FileBrowserPaneViewModel">
   <DockPanel>
-    <TextBlock DockPanel.Dock="Bottom" Margin="6,4" Opacity="0.7" TextWrapping="Wrap"
-               Text="{Binding State.Status}" />
+    <!-- Only there while there is no tree to show, to say why. -->
+    <TextBlock DockPanel.Dock="Top" Margin="6,4" Opacity="0.7" TextWrapping="Wrap"
+               Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
+               IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <tv:SharpTreeView x:Name="Tree" Root="{Binding Root}" ShowRoot="False" FontSize="12"
                       PointerPressed="OnPointerPressed" />
   </DockPanel>
