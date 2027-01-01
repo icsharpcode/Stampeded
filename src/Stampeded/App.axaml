@@ -249,5 +249,14 @@
       <Setter Property="RenderTransformOrigin" Value="0%,0%" />
       <Setter Property="RenderTransform" Value="{x:Static local:ZoomState.PopupScale}" />
     </Style>
+    <!-- The theme's drop-down takes over the transform of the control it opens from, which is the
+         window zoom already: with the scale above it would be zoomed twice. The condition is
+         there for its precedence: the template sets the property itself, which only a style
+         with one outranks, and a disabled box does not open. Aligned left because the theme
+         centres it, by the width it has before it is scaled. -->
+    <Style Selector="ComboBox:not(:disabled) /template/ Popup#PART_Popup">
+      <Setter Property="InheritsTransform" Value="False" />
+      <Setter Property="Placement" Value="BottomEdgeAlignedLeft" />
+    </Style>
   </Application.Styles>
 </Application>
