@@ -4,7 +4,7 @@
              xmlns:app="using:Stampeded"
              x:Class="Stampeded.Panes.CommentsPaneView"
              x:DataType="panes:CommentsPaneViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
+  <Grid RowDefinitions="Auto,*">
     <DockPanel Grid.Row="0" Margin="6,4">
       <Button DockPanel.Dock="Right" x:Name="RefreshComments" Classes="tool" Margin="4,0,0,0"
               Click="OnRefresh" IsEnabled="{Binding State.CanComment}"
@@ -13,21 +13,7 @@
       </Button>
       <TextBlock Opacity="0.7" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding State.Status}" />
     </DockPanel>
-    <StackPanel Grid.Row="1" Margin="4" Spacing="4"
-                IsVisible="{Binding State.Target, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock FontSize="11" Opacity="0.8" TextWrapping="Wrap" Text="{Binding State.Target}" />
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Margin="4,0,0,0" Click="OnAddDraft">
-          <StackPanel Orientation="Horizontal" Spacing="5">
-            <Image Source="{x:Static app:Images.Comment}" Width="16" Height="16" />
-            <TextBlock Text="Add Draft" />
-          </StackPanel>
-        </Button>
-        <TextBox Text="{Binding State.DraftBody}" AcceptsReturn="True" MaxHeight="80"
-                 PlaceholderText="Draft comment text..." />
-      </DockPanel>
-    </StackPanel>
-    <ListBox Grid.Row="2" x:Name="CommentList" ItemsSource="{Binding Items}" SelectionChanged="OnSelectionChanged">
+    <ListBox Grid.Row="1" x:Name="CommentList" ItemsSource="{Binding Items}" SelectionChanged="OnSelectionChanged">
       <ListBox.ContextMenu>
         <!-- What each entry can act on depends on the row selected: a posted comment has no
              draft to delete, and a draft has nothing on the host to open yet. Settled as the
@@ -60,19 +46,5 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <DockPanel Grid.Row="3" Margin="4">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="4,0,0,0">
-        <!-- GitHub rejects a verdict on your own pull request, which is what disables these two;
-             a comment review is all it takes. A host that accepts one leaves them enabled. -->
-        <Button Content="Approve" Click="OnApprove" IsEnabled="{Binding State.CanGiveVerdict}"
-                ToolTip.Tip="{Binding HostName, StringFormat='Approve. {0} may not allow this on your own pull request.'}" />
-        <Button Content="Request Changes" Click="OnRequestChanges" IsEnabled="{Binding State.CanGiveVerdict}"
-                ToolTip.Tip="{Binding HostName, StringFormat='Request changes. {0} may not allow this on your own pull request.'}" />
-        <Button Content="Comment" Click="OnComment" IsEnabled="{Binding State.CanComment}" />
-      </StackPanel>
-      <TextBox Text="{Binding State.ReviewBody}" AcceptsReturn="True" MaxHeight="60"
-               IsEnabled="{Binding State.CanComment}"
-               PlaceholderText="Review summary (optional)..." />
-    </DockPanel>
   </Grid>
 </UserControl>
