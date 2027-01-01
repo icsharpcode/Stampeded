@@ -74,18 +74,11 @@ public partial class CommitsPaneView : UserControl
 		var row = CommitList.SelectedItem as CommitRow;
 		bool hasCommit = row is { IsUncommitted: false } && row.Commit.Sha.Length > 0;
 		ReviewCommitItem.IsEnabled = hasCommit && DataContext is CommitsPaneViewModel { CanReviewCommits: true };
-		OpenCommitOnHostItem.IsEnabled = hasCommit;
 	}
 
 	void OnReviewCommit(object? sender, RoutedEventArgs e)
 	{
 		if (DataContext is CommitsPaneViewModel vm && CommitList.SelectedItem is CommitRow row)
 			vm.ReviewCommit(row);
-	}
-
-	void OnOpenCommitOnHost(object? sender, RoutedEventArgs e)
-	{
-		if (DataContext is CommitsPaneViewModel vm && CommitList.SelectedItem is CommitRow row)
-			vm.OpenCommitOnHost(row);
 	}
 }

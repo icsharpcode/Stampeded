@@ -33,9 +33,6 @@ public class PrListPaneViewModel : Tool
 	int loadVersion;
 	readonly HashSet<int> visibleStatsPriority = [];
 	readonly SemaphoreSlim statsPriorityChanged = new(0);
-	/// <summary>Whose pull request it is - "GitHub", "Azure DevOps" - for the headers and
-	/// tooltips that name the host.</summary>
-	public string HostName => workspace.HostName;
 
 	public ResettableObservableCollection<PrSummary> Items { get; } = [];
 	public PrListState State { get; } = new();

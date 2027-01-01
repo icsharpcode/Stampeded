@@ -46,6 +46,10 @@ public partial class PrFilesPaneView : UserControl
 		}
 	}
 
+	/// <summary>A folder has no diff of its own and nothing to tick off.</summary>
+	void OnFileMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+		=> OpenDiffItem.IsEnabled = ToggleViewedItem.IsEnabled = Selected is not null;
+
 	void OnOpenClicked(object? sender, RoutedEventArgs e)
 	{
 		OpenSelected();

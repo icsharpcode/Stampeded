@@ -170,12 +170,6 @@ public partial class StartDocumentView : UserControl
 			vm.DeleteBranchRow(row);
 	}
 
-	void OnOpenWorktree(object? sender, RoutedEventArgs e)
-	{
-		if (Vm is { } vm && BranchList.SelectedItem is BranchRow row)
-			vm.OpenWorktree(row);
-	}
-
 	void OnPrPull(object? sender, RoutedEventArgs e)
 	{
 		if (Vm is { } vm && PrListBox.SelectedItem is PrSummary pr)
@@ -356,18 +350,6 @@ public partial class StartDocumentView : UserControl
 			vm.EnqueuePr(pr);
 	}
 
-	void OnPrOpenOnHost(object? sender, RoutedEventArgs e)
-	{
-		if (Vm is { } vm && PrListBox.SelectedItem is PrSummary pr)
-			vm.OpenPrOnHost(pr);
-	}
-
-	void OnBranchPrOnHost(object? sender, RoutedEventArgs e)
-	{
-		if (Vm is { } vm && BranchList.SelectedItem is BranchRow row)
-			vm.OpenBranchPrOnHost(row);
-	}
-
 	void OnRecentDoubleTapped(object? sender, TappedEventArgs e)
 	{
 		if (Vm is { } vm && RecentList.SelectedItem is string path)
@@ -376,6 +358,10 @@ public partial class StartDocumentView : UserControl
 
 	/// <summary>The menu's one item acts on the selected row, so with none selected - a
 	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
+	/// <summary>A branch nobody opened a pull request for has none to rebase.</summary>
+	void OnBranchMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+		=> RebasePrItem.IsEnabled = BranchList.SelectedItem is BranchRow { PrNumber: not null };
+
 	void OnRecentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 		=> e.Cancel = RecentList.SelectedItem is null;
 

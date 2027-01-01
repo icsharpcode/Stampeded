@@ -22,9 +22,9 @@
       </Style>
     </TreeView.Styles>
     <TreeView.ContextMenu>
-      <ContextMenu>
-        <MenuItem Header="Open Diff (click)" Click="OnOpenClicked" />
-        <MenuItem Header="Toggle Viewed" Click="OnToggleViewedClicked" />
+      <ContextMenu Opening="OnFileMenuOpening">
+        <MenuItem Header="Open Diff (click)" x:Name="OpenDiffItem" Click="OnOpenClicked" />
+        <MenuItem Header="Toggle Viewed" x:Name="ToggleViewedItem" Click="OnToggleViewedClicked" />
       </ContextMenu>
     </TreeView.ContextMenu>
     <TreeView.ItemTemplate>
