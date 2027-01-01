@@ -360,7 +360,7 @@ public partial class StartDocumentView : UserControl
 	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
 	/// <summary>A branch nobody opened a pull request for has none to rebase.</summary>
 	void OnBranchMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
-		=> RebasePrItem.IsEnabled = BranchList.SelectedItem is BranchRow { PrNumber: not null };
+		=> RebasePrItem.IsVisible = BranchList.SelectedItem is BranchRow { PrNumber: not null };
 
 	void OnRecentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 		=> e.Cancel = RecentList.SelectedItem is null;
