@@ -97,7 +97,6 @@ public class StampededDockFactory(ReviewWorkspace workspace) : Factory
 		var mergeQueue = new MergeQueuePaneViewModel(workspace) { Id = "MergeQueue", Title = "Merge Queue" };
 		var tests = new TestsPaneViewModel(workspace) { Id = "Tests", Title = "Tests" };
 		var comments = new CommentsPaneViewModel(workspace) { Id = "Comments", Title = "Comments" };
-		workspace.Comments.Pane = comments;
 		var log = new LogPaneViewModel { Id = "Log", Title = "Log" };
 		var run = new RunPaneViewModel(workspace) { Id = "Run", Title = "Run" };
 		var commits = new CommitsPaneViewModel(workspace) { Id = "Commits", Title = "Commits" };

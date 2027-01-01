@@ -238,7 +238,7 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			return;
 		if (App.Workspace is { Comments.CanComment: false } local)
 		{
-			// Say it here rather than let the popup take text that BeginComment would drop.
+			// Say it here rather than let the popup take text that AddDraftAsync would drop.
 			local.PostStatus("Comments need a pull request; this is a local review.");
 			return;
 		}
@@ -509,10 +509,7 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 			editingDraftId = null;
 		}
 		else
-		{
-			ws.Comments.BeginComment(target, activatePane: false);
-			await ws.Comments.CommitDraftAsync(body);
-		}
+			await ws.Comments.AddDraftAsync(target, body);
 		CommentBox.Text = "";
 		CommentPopup.IsOpen = false;
 		inlineCommentTarget = null;

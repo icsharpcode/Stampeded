@@ -39,13 +39,7 @@ public sealed class ReviewComments(ReviewWorkspace workspace)
 	/// (successfully or not) - distinguishes "none" from "still loading".</summary>
 	public bool Loaded { get; private set; }
 
-	public CommentTarget? PendingTarget { get; private set; }
-
 	public event Action? Changed;
-	public event Action? TargetRequested;
-
-	/// <summary>Set by the dock factory so 'comment here' can surface the Comments pane.</summary>
-	public Dock.Model.Core.IDockable? Pane { get; set; }
 
 	/// <summary>Review comments live on a pull request. A local-branch or uncommitted-work
 	/// review has nowhere to post them, so drafting one would only ever produce a draft that
@@ -58,7 +52,6 @@ public sealed class ReviewComments(ReviewWorkspace workspace)
 		Drafts = [];
 		Posted = [];
 		Loaded = false;
-		PendingTarget = null;
 		Changed?.Invoke();
 	}
 
@@ -76,8 +69,10 @@ public sealed class ReviewComments(ReviewWorkspace workspace)
 		Changed?.Invoke();
 	}
 
-	public void BeginComment(CommentTarget target, bool activatePane = true)
+	public async Task AddDraftAsync(CommentTarget target, string body)
 	{
+		if (body.Length == 0)
+			return;
 		if (!CanComment)
 		{
 			workspace.PostStatus("Comments need a pull request; this is a local review.");
@@ -92,23 +87,12 @@ public sealed class ReviewComments(ReviewWorkspace workspace)
 				+ "comment there has no line to land on. Press 'Whole change' to comment on removed code.");
 			return;
 		}
-		PendingTarget = target;
-		if (activatePane && Pane is not null && workspace.Factory is not null)
-			workspace.Factory.SetActiveDockable(Pane);
-		TargetRequested?.Invoke();
-	}
-
-	public async Task CommitDraftAsync(string body)
-	{
-		if (PendingTarget is not { } target || body.Length == 0)
-			return;
 		string rev = target.OldSide ? workspace.BaseSha! : workspace.HeadSha!;
 		var lines = SplitBlobLines(await workspace.Git.ShowFileAsync(rev, target.RelPath));
 		if (target.Line < 1 || target.Line > lines.Length)
 			return;
 		var anchor = CommentAnchor.Create(target.RelPath, target.OldSide, target.Line, lines);
 		workspace.Store.AddDraft(new StoredComment(Guid.NewGuid(), anchor, body, DateTimeOffset.Now, target.InReplyTo));
-		PendingTarget = null;
 		RebuildDrafts();
 	}
 
