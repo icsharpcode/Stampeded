@@ -297,7 +297,8 @@ tooltip, so the explanation is also put on the status *line*. `Submit` keeps `Ou
 
 ### StartDocumentViewModel
 
-Three columns: recent repositories, open pull requests, branches/stashes. Each column has a filter
+Three columns: recent repositories (each with an icon for repository or worktree and the mark of its
+host, read per row by `RecentRow.LoadAsync`), open pull requests, branches/stashes. Each column has a filter
 toggle that takes over the column header, reachable by Ctrl+F or by just typing into the list.
 
 Branch annotation joins branches against PRs (excluding fork heads - a fork's `master` is a different

@@ -41,6 +41,7 @@ from it unmodified and under the name it gives them:
 | Previous / next commit           | Previous / Next      |
 | Open in VS Code                  | VisualStudioCode     |
 | Open on GitHub                   | GitHub               |
+| A repository, a worktree in the list | Git / FolderOpened |
 | Approve / Decline                | Checkmark            |
 | Reload, refresh                  | Refresh              |
 | Close review                     | Close                |
@@ -57,6 +58,10 @@ from it unmodified and under the name it gives them:
 | Open repository / from URL       | OpenFolder / OpenWebSite |
 | Add draft comment                | Comment              |
 | Merge                            | Merge                |
+
+The marks of the other two hosts, AzureDevOps and Bitbucket, are not in that library. They are the
+paths of Simple Icons 9.0.0 (https://github.com/simple-icons/simple-icons, CC0), with a colour that
+reads on both themes.
 
 ### File kinds in the explorer tree
 

@@ -28,7 +28,9 @@ partial class GitHubJsonContext : JsonSerializerContext
 /// </summary>
 public sealed partial class GitHubService(string repoPath) : IPullRequestHost
 {
-	public string Name => "GitHub";
+	public const string HostName = "GitHub";
+
+	public string Name => HostName;
 
 	/// <summary>GitHub refuses an approval from the pull request's own author outright.</summary>
 	public bool AcceptsOwnApproval => false;

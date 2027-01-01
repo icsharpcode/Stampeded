@@ -136,13 +136,21 @@
              of these rows, and nothing said which: the list is in order of last use, which is
              usually but not always the open one first. -->
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="x:String">
-            <DockPanel ToolTip.Tip="{Binding}">
+          <DataTemplate x:DataType="docs:RecentRow">
+            <DockPanel ToolTip.Tip="{Binding Path}">
+              <Image DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"
+                     Source="{Binding KindIcon}" ToolTip.Tip="{Binding Kind}" />
               <TextBlock DockPanel.Dock="Right" FontSize="11" Opacity="0.8" VerticalAlignment="Center"
-                         Margin="6,0,0,0" Foreground="#8B949E" Text="open"
-                         IsVisible="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
-              <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"
-                         Classes.open="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
+                         Margin="6,0,0,0" Foreground="#8B949E" Text="open" IsVisible="{Binding IsOpen}" />
+              <Image DockPanel.Dock="Right" Width="12" Height="12" Margin="6,0,0,0" VerticalAlignment="Center"
+                     Source="{Binding HostIcon}" ToolTip.Tip="{Binding HostName}"
+                     IsVisible="{Binding HostIcon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <!-- The name first: the column is narrow, and where a repository is matters only
+                   between two of the same name. The tooltip has the whole path. -->
+              <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" Classes.open="{Binding IsOpen}" />
+              <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.55"
+                         Margin="6,0,0,0" VerticalAlignment="Center" />
             </DockPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -256,7 +264,7 @@
                   </Button>
                   <Button Classes="tool" Click="OnRowPrHost"
                           ToolTip.Tip="Open this pull request in the browser">
-                    <Image Source="{x:Static app:Images.GitHub}" />
+                    <Image Source="{Binding $parent[UserControl].((docs:StartDocumentViewModel)DataContext).HostIcon}" />
                   </Button>
                 </StackPanel>
                 <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
@@ -464,7 +472,7 @@
                   </Button>
                   <Button Classes="tool" Click="OnRowBranchPrHost" IsVisible="{Binding HasPrTag}"
                           ToolTip.Tip="Open this branch's pull request in the browser">
-                    <Image Source="{x:Static app:Images.GitHub}" />
+                    <Image Source="{Binding $parent[UserControl].((docs:StartDocumentViewModel)DataContext).HostIcon}" />
                   </Button>
                 </StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="{Binding Info.Name}" TextTrimming="CharacterEllipsis" />

@@ -195,6 +195,7 @@ public class StartDocumentViewModel : Document
 	/// <summary>Whose pull request it is - "GitHub", "Azure DevOps" - for the headers and
 	/// tooltips that name the host.</summary>
 	public string HostName => workspace.HostName;
+	public Avalonia.Media.IImage? HostIcon => Images.ForHost(HostName);
 	bool openOverviewWhenReady;
 	bool prItemsRefreshQueued;
 	// Counts the opens started from here, so one that ends after a later one began can tell
@@ -202,13 +203,13 @@ public class StartDocumentViewModel : Document
 	int openAttempt;
 
 	public StartState State { get; } = new();
-	public ObservableCollection<string> Recents { get; } = [];
+	public ObservableCollection<RecentRow> Recents { get; } = [];
 	public ObservableCollection<PrSummary> Prs { get; } = [];
 	public ObservableCollection<BranchRow> Branches { get; } = [];
 	public ObservableCollection<PrepareItem> PrepareItems { get; } = [];
 	public PrListPaneViewModel PrList { get; }
 
-	IReadOnlyList<string> rawRecents = RecentRepos.Load();
+	IReadOnlyList<RecentRow> rawRecents = LoadRecents();
 
 	IReadOnlyList<BranchInfo> rawBranches = [];
 	IReadOnlyList<BranchInfo> rawStashes = [];
@@ -424,13 +425,21 @@ public class StartDocumentViewModel : Document
 		AnnotateBranches();
 	}
 
+	static IReadOnlyList<RecentRow> LoadRecents()
+	{
+		List<RecentRow> rows = [.. RecentRepos.Load().Select(path => new RecentRow(path))];
+		foreach (var row in rows)
+			row.LoadAsync().HandleExceptions();
+		return rows;
+	}
+
 	void FilterRecents()
 	{
 		Recents.Clear();
-		foreach (var path in rawRecents)
+		foreach (var row in rawRecents)
 		{
-			if (WordFilter.Matches(State.RecentFilter, path))
-				Recents.Add(path);
+			if (WordFilter.Matches(State.RecentFilter, row.Path))
+				Recents.Add(row);
 		}
 	}
 
@@ -1251,7 +1260,7 @@ public class StartDocumentViewModel : Document
 		}
 		// Read back rather than edited in memory, so the list shows what the file holds
 		// whichever way the write went.
-		rawRecents = RecentRepos.Load();
+		rawRecents = LoadRecents();
 		FilterRecents();
 	}
 

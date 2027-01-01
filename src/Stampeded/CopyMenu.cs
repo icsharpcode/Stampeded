@@ -209,10 +209,7 @@ static class CopyMenu
 		MemberRow { Entry: { } entry } => [.. Items(("Name", entry.Display)), .. Location(entry.RelPath, entry.Line, entry.OldSide)],
 		FileCostRow row => File(PathCopy.ForRelative(row.Path)),
 		TestRow row => Items(("Test Name", row.Result.TestName), ("Error Message", row.Result.ErrorMessage)),
-		// A row that is nothing but its own text, which is how the list of repositories is
-		// kept: a folder, or the address a repository was opened from.
-		string text when !text.Contains('\n') && Path.IsPathRooted(text) => Repository(text),
-		string text when !text.Any(char.IsWhiteSpace) && text.Contains(':') => Items(("URL", text)),
+		RecentRow row => Repository(row.Path),
 		FileBrowserPaneViewModel { State.Location: { } worktree } => [.. Worktree(worktree), .. Items(("Path", worktree))],
 		// The views that are about the review as a whole rather than about one thing in it.
 		ExplorerPaneViewModel or OverviewDocumentViewModel or ReviewDocumentViewModel => Review(),
