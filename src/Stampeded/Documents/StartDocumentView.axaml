@@ -136,13 +136,29 @@
              of these rows, and nothing said which: the list is in order of last use, which is
              usually but not always the open one first. -->
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="x:String">
-            <DockPanel ToolTip.Tip="{Binding}">
+          <DataTemplate x:DataType="docs:RecentRow">
+            <DockPanel ToolTip.Tip="{Binding Path}">
+              <!-- One icon: what the folder is, with the mark of its host in the corner. The disc
+                   keeps the mark readable on top of the icon and on a selected row. -->
+              <Panel DockPanel.Dock="Left" Width="21" Height="18" Margin="0,0,5,0" VerticalAlignment="Center"
+                     Background="Transparent" ToolTip.Tip="{Binding Kind}">
+                <Image Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Top"
+                       Source="{Binding KindIcon}" />
+                <Border Width="12" Height="12" CornerRadius="6" Padding="1"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Background="{DynamicResource ThemeBackgroundBrush}"
+                        IsVisible="{Binding HostIcon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Image Source="{Binding HostIcon}" />
+                </Border>
+              </Panel>
               <TextBlock DockPanel.Dock="Right" FontSize="11" Opacity="0.8" VerticalAlignment="Center"
-                         Margin="6,0,0,0" Foreground="#8B949E" Text="open"
-                         IsVisible="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
-              <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"
-                         Classes.open="{Binding Converter={x:Static app:RecentRepos.IsOpenConverter}}" />
+                         Margin="6,0,0,0" Foreground="#8B949E" Text="open" IsVisible="{Binding IsOpen}" />
+              <!-- The name first: the column is narrow, and where a repository is matters only
+                   between two of the same name. The tooltip has the whole path. -->
+              <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" Classes.open="{Binding IsOpen}" />
+              <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.55"
+                         Margin="6,0,0,0" VerticalAlignment="Center" />
             </DockPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -256,7 +272,7 @@
                   </Button>
                   <Button Classes="tool" Click="OnRowPrHost"
                           ToolTip.Tip="Open this pull request in the browser">
-                    <Image Source="{x:Static app:Images.GitHub}" />
+                    <Image Source="{Binding $parent[UserControl].((docs:StartDocumentViewModel)DataContext).HostIcon}" />
                   </Button>
                 </StackPanel>
                 <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
@@ -464,7 +480,7 @@
                   </Button>
                   <Button Classes="tool" Click="OnRowBranchPrHost" IsVisible="{Binding HasPrTag}"
                           ToolTip.Tip="Open this branch's pull request in the browser">
-                    <Image Source="{x:Static app:Images.GitHub}" />
+                    <Image Source="{Binding $parent[UserControl].((docs:StartDocumentViewModel)DataContext).HostIcon}" />
                   </Button>
                 </StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="{Binding Info.Name}" TextTrimming="CharacterEllipsis" />

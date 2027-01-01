@@ -30,7 +30,9 @@ public sealed class AzureDevOpsService(string repoPath, string org, string proje
 	string? viewerLogin;
 	MergeMethods? mergeMethods;
 
-	public string Name => "Azure DevOps";
+	public const string HostName = "Azure DevOps";
+
+	public string Name => HostName;
 
 	/// <summary>Azure DevOps lets an author vote on their own pull request.</summary>
 	public bool AcceptsOwnApproval => true;

@@ -16,6 +16,7 @@ public partial class ExplorerPaneViewModel : Tool
 	/// <summary>Whose pull request it is - "GitHub", "Azure DevOps" - for the headers and
 	/// tooltips that name the host.</summary>
 	public string HostName => workspace.HostName;
+	public Avalonia.Media.IImage? HostIcon => Images.ForHost(HostName);
 
 	public PrFilesPaneViewModel Files { get; }
 	public FileBrowserPaneViewModel Browser { get; }

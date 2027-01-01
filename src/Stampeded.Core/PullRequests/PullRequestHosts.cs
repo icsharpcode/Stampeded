@@ -69,6 +69,50 @@ public static class PullRequestHosts
 		return null;
 	}
 
+	/// <summary>
+	/// The name of the host a checkout's pull requests live on, or null when it names none.
+	/// For a list of repositories: one git call each, where the host itself takes several. What
+	/// it leaves out is the remote of the checked-out branch, which decides only between
+	/// several remotes of which none is called origin.
+	/// </summary>
+	public static async Task<string?> NameForAsync(string repoPath, CancellationToken ct = default)
+	{
+		string output;
+		try
+		{
+			// Exit 1 is git saying that nothing matches: a repository without a remote.
+			output = await ExternalTool.RunAsync("git",
+				["config", "--get-regexp", @"^(remote\..*\.url|checkout\.defaultremote)$"], repoPath, ct, okExitCodes: [1]);
+		}
+		catch (ToolFailedException)
+		{
+			return null;
+		}
+		string? defaultRemote = null;
+		var urls = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (string line in output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+		{
+			if (line.Split(' ', 2) is not [var key, var value])
+				continue;
+			if (key.StartsWith("remote.", StringComparison.Ordinal))
+				urls.TryAdd(key["remote.".Length..^".url".Length], value);
+			else
+				defaultRemote = value;
+		}
+		return GitService.ChooseRemote([.. urls.Keys], defaultRemote, null) is { } remote ? NameOf(urls[remote]) : null;
+	}
+
+	static string? NameOf(string url)
+		=> Environment.GetEnvironmentVariable("STAMPEDED_PR_HOST")?.ToLowerInvariant() switch {
+			"azdo" => AzureDevOpsService.HostName,
+			"bitbucket" => BitbucketService.HostName,
+			"github" => GitHubService.HostName,
+			_ when AzureDevOpsUrl.TryParse(url, out _, out _, out _, out _) => AzureDevOpsService.HostName,
+			_ when GitHubUrl.TryParse(url, out _, out _, out _) => GitHubService.HostName,
+			_ when BitbucketUrl.TryParse(url, out _, out _, out _, out _) => BitbucketService.HostName,
+			_ => null,
+		};
+
 	public static GitHubService GitHub(string repoPath) => new(repoPath);
 
 	static async Task<(string? Remote, string Url)> RemoteUrlAsync(string repoPath, CancellationToken ct)

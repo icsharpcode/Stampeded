@@ -20,11 +20,6 @@ public static class RecentRepos
 		=> path is not null && App.Workspace is { NoRepository: null }
 			&& CanonicalKey(path) == CanonicalKey(Program.RepoPath);
 
-	/// <summary><see cref="IsOpen"/> for a row template: the rows are plain paths, with no
-	/// view model of their own to carry it.</summary>
-	public static Avalonia.Data.Converters.IValueConverter IsOpenConverter { get; }
-		= new Avalonia.Data.Converters.FuncValueConverter<string?, bool>(IsOpen);
-
 	public static IReadOnlyList<string> Load()
 	{
 		try

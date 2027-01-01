@@ -29,7 +29,9 @@ public sealed class BitbucketService(string repoPath, string baseUrl, string pro
 	/// over the config key.</summary>
 	public const string BaseUrlEnvironmentVariable = "STAMPEDED_BITBUCKET_BASE_URL";
 
-	public string Name => "Bitbucket Data Center";
+	public const string HostName = "Bitbucket Data Center";
+
+	public string Name => HostName;
 
 	/// <summary>Own pull-request verdicts are blocked even though Bitbucket Data Center may allow them.</summary>
 	public bool AcceptsOwnApproval => false;

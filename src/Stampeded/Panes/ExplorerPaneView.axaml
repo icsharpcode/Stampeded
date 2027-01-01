@@ -85,7 +85,7 @@
           </Button>
           <Button Classes="tool" Click="OnOpenOnHost" IsVisible="{Binding HasPullRequest}"
                   ToolTip.Tip="Open this pull request in the browser">
-            <Image Source="{x:Static app:Images.GitHub}" />
+            <Image Source="{Binding HostIcon}" />
           </Button>
           <Button Classes="tool" Click="OnOpenReview"
                   ToolTip.Tip="Approve / Decline - every comment under the lines it is about, and the verdict">
