@@ -66,28 +66,6 @@ public partial class OverviewDocumentView : UserControl
 
 	OverviewDocumentViewModel? Vm => DataContext as OverviewDocumentViewModel;
 
-
-	void OnOpenPr(object? sender, RoutedEventArgs e) => Vm?.OpenPrOnHost();
-
-	void OnOpenVsCode(object? sender, RoutedEventArgs e) => Vm?.OpenInVsCode();
-
-	void OnEnterCommitScope(object? sender, RoutedEventArgs e) => Vm?.EnterCommitScope();
-
-	void OnSinceLastPass(object? sender, RoutedEventArgs e) => Vm?.EnterSinceLastPass();
-
-	void OnPassBaselineDropdown(object? sender, RoutedEventArgs e)
-		=> Panes.PassBaselineFlyout.ShowFor(sender);
-
-	void OnFirstCommit(object? sender, RoutedEventArgs e) => Vm?.FirstCommitScope();
-
-	void OnPreviousCommit(object? sender, RoutedEventArgs e) => Vm?.StepCommitScope(-1);
-
-	void OnNextCommit(object? sender, RoutedEventArgs e) => Vm?.StepCommitScope(1);
-
-	void OnLastCommit(object? sender, RoutedEventArgs e) => Vm?.LastCommitScope();
-
-	void OnExitCommitScope(object? sender, RoutedEventArgs e) => Vm?.ExitCommitScope();
-
 	void OnRefreshChecks(object? sender, RoutedEventArgs e) => Vm?.RefreshChecks();
 
 	void OnOpenFixtures(object? sender, RoutedEventArgs e) => Vm?.OpenFixturesInIlspy();
@@ -103,10 +81,6 @@ public partial class OverviewDocumentView : UserControl
 		if (Vm is { } vm && (sender as Button)?.DataContext is CheckLine line)
 			vm.OpenCheck(line);
 	}
-
-	void OnCloseReview(object? sender, RoutedEventArgs e) => App.Workspace?.CloseReviewAsync().HandleExceptions();
-
-	void OnReloadReview(object? sender, RoutedEventArgs e) => App.Workspace?.ReloadReviewAsync().HandleExceptions();
 
 	void OnIssueClick(object? sender, RoutedEventArgs e)
 	{

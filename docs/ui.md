@@ -273,7 +273,7 @@ Sections, each an `Expander` over a `ListBox` with `VerticalScrollBarVisibility=
 scroll region for the page): Description (`MarkdownScrollViewer`), Commits, Changed files
 (cost/churn), Changed members.
 
-Above them, docked and non-scrolling: title, scope toolbar, scope banner painted with `ScopePalette`,
+Above them, docked and non-scrolling: the title. Then the scope banner painted with `ScopePalette`,
 warning lines (`LocalHeadLine`, `OfflineLine`, `WorkingTreeLine`, `ToolStatus`), estimate, CI header
 + failing checks, reviewers, coverage, tests, linked issues.
 
@@ -761,8 +761,7 @@ needs nothing more.
 | **Log** (`Log`) | the `CliLog` ring buffer, newest at the bottom, file:line references turned into links | `CliLog.Sink` - **setting it replays what was written before the pane existed** | Clear, Copy Selected, Copy All |
 | **PR list** | open PRs sorted: review-requested-from-me, unreviewed, reviewed, approved-by-me, drafts. Not in the default layout - instantiated by `StartDocumentViewModel` | `Host.ListOpenPrsAsync` + viewer login | double-click opens a review; `base..head` range box |
 
-`PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` used by both the Explorer and
-the Overview, marking the one in use with `•` and enabling only the available ones.
+`PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` of the Explorer's toolbar, marking the one in use with `•` and enabling only the available ones.
 
 ### Copying what a row names - CopyMenu
 
