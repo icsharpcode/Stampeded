@@ -30,13 +30,13 @@ public partial class CommentsPaneView : UserControl
 	void OnCommentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 	{
 		var row = CommentList.SelectedItem as CommentRow;
-		GoToItem.IsEnabled = row is not null;
-		DeleteDraftItem.IsEnabled = row?.IsDraft == true;
+		GoToItem.IsVisible = row is not null;
+		DeleteDraftItem.IsVisible = row?.IsDraft == true;
 		// One entry per direction rather than a toggle: which one is offered says what the
 		// thread is now, without the reader having to read the row's badge first.
-		ResolveItem.IsEnabled = row is { CanResolve: true, IsResolved: false };
-		UnresolveItem.IsEnabled = row is { CanResolve: true, IsResolved: true };
-		ResolveAllItem.IsEnabled = Vm?.HasUnresolvedThreads == true;
+		ResolveItem.IsVisible = row is { CanResolve: true, IsResolved: false };
+		UnresolveItem.IsVisible = row is { CanResolve: true, IsResolved: true };
+		ResolveAllItem.IsVisible = Vm?.HasUnresolvedThreads == true;
 	}
 
 	void OnResolve(object? s, RoutedEventArgs e)

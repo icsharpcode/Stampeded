@@ -397,8 +397,7 @@
             <MenuItem Header="Rebase onto Default Base" Click="OnRebaseBranch"
                       IsVisible="{Binding !State.ShowStashes}"
                       ToolTip.Tip="Rebase this branch onto the default base. A branch no checkout has is rebased in a throwaway worktree; one that a checkout has is rebased there, so that checkout moves with it" />
-            <MenuItem Header="Rebase PR onto its Target (server-side)" x:Name="RebasePrItem" Click="OnRebasePr"
-                      IsVisible="{Binding !State.ShowStashes}" />
+            <MenuItem Header="Rebase PR onto its Target (server-side)" x:Name="RebasePrItem" Click="OnRebasePr" />
           </ContextMenu>
         </ListBox.ContextMenu>
         <ListBox.ItemTemplate>

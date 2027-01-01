@@ -564,8 +564,6 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		CtxFindReferences.IsEnabled = ready;
 		CtxHighlightOccurrences.IsEnabled = ready;
 		CtxCallGraph.IsEnabled = ready;
-		CtxFirstCommit.IsVisible = CtxNextCommit.IsVisible = CtxPrevCommit.IsVisible = CtxLastCommit.IsVisible
-			= App.Workspace?.Scopes.Commit is not null;
 	}
 
 	void OnCtxGoToDefinition(object? s, RoutedEventArgs e) => GoToDefinitionCommand();
@@ -580,9 +578,6 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 	}
 
 	void OnCtxHighlightOccurrences(object? s, RoutedEventArgs e) => HighlightOccurrencesCommand();
-	void OnCtxNextHunk(object? s, RoutedEventArgs e) => JumpToHunk(1);
-	void OnCtxPrevHunk(object? s, RoutedEventArgs e) => JumpToHunk(-1);
-	void OnCtxToggleBlame(object? s, RoutedEventArgs e) => ToggleBlameCommand();
 	void OnCtxComment(object? s, RoutedEventArgs e) => CommentAtCaretCommand();
 
 	/// <summary>The comment editor, opened straight into a suggestion: the same editor the
@@ -593,20 +588,6 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		if (CommentPopup.IsOpen)
 			Suggestion.Prefill(CommentBox, inlineCommentTarget);
 	}
-
-	void OnCtxNextUncovered(object? s, RoutedEventArgs e) => JumpToNextUncovered();
-
-	void OnCtxFirstCommit(object? s, RoutedEventArgs e)
-		=> App.Workspace?.Scopes.FirstCommitAsync().HandleExceptions();
-
-	void OnCtxNextCommit(object? s, RoutedEventArgs e)
-		=> App.Workspace?.Scopes.StepCommitAsync(1).HandleExceptions();
-
-	void OnCtxPrevCommit(object? s, RoutedEventArgs e)
-		=> App.Workspace?.Scopes.StepCommitAsync(-1).HandleExceptions();
-
-	void OnCtxLastCommit(object? s, RoutedEventArgs e)
-		=> App.Workspace?.Scopes.LastCommitAsync().HandleExceptions();
 
 	void OnCtxHistoryOfSelection(object? s, RoutedEventArgs e) => HistoryOfSelectionCommand();
 	void OnCtxCopy(object? s, RoutedEventArgs e)

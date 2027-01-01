@@ -73,7 +73,7 @@ public partial class CommitsPaneView : UserControl
 	{
 		var row = CommitList.SelectedItem as CommitRow;
 		bool hasCommit = row is { IsUncommitted: false } && row.Commit.Sha.Length > 0;
-		ReviewCommitItem.IsEnabled = hasCommit && DataContext is CommitsPaneViewModel { CanReviewCommits: true };
+		ReviewCommitItem.IsVisible = hasCommit && DataContext is CommitsPaneViewModel { CanReviewCommits: true };
 	}
 
 	void OnReviewCommit(object? sender, RoutedEventArgs e)

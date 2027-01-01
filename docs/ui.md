@@ -792,7 +792,13 @@ data context on the way offers.
 - **The text is asked for on click** (`CopyItem.Text` is a `Func<Task<string?>>`), because a pull
   request's link is a question to the host and a remote's address one to git.
 - The Explorer, the Overview and the Review document stand for the review as a whole and offer its
-  facts: pull request, branches or revisions, head and base hashes, remote, repository and worktree.
+  facts: pull request, branches or revisions, head hash and worktree.
+- **Only what another entry does not already contain is offered**: a commit's message starts with its
+  subject, a folder's path ends in its name.
+- **An entry that does not apply to the row is hidden, not greyed out.** `HideStraySeparators` runs
+  after the view's `Opening` handler and takes out the separators that leaves behind.
+- **A view's own menu is about the place that was clicked.** Stepping through hunks or commits is in
+  the Navigate menu and on keys, not in the diff's context menu.
 
 ## Things that will bite a maintainer
 

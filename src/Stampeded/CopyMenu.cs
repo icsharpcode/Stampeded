@@ -99,6 +99,8 @@ static class CopyMenu
 	{
 		foreach (var stale in menu.Items.OfType<Control>().Where(c => ReferenceEquals(c.Tag, Ours)).ToList())
 			menu.Items.Remove(stale);
+		menu.Opening -= HideStraySeparators;
+		menu.Opening += HideStraySeparators;
 		if (items.Count == 0)
 			return;
 		if (menu.Items.Count > 0)
@@ -118,6 +120,32 @@ static class CopyMenu
 			entry.Click += (_, _) => CopyAsync(top, item).HandleExceptions();
 			menu.Items.Add(entry);
 		}
+	}
+
+	/// <summary>A view hides the entries that do not apply to the row, which can leave a
+	/// separator with nothing on one side of it, or a menu with nothing in it at all.
+	/// Subscribed after the view's own handler, so it sees what that one left.</summary>
+	static void HideStraySeparators(object? sender, System.ComponentModel.CancelEventArgs e)
+	{
+		bool any = false;
+		Separator? pending = null;
+		foreach (var item in ((ContextMenu)sender!).Items.OfType<Control>())
+		{
+			if (item is Separator separator)
+			{
+				separator.IsVisible = false;
+				if (any)
+					pending ??= separator;
+			}
+			else if (item.IsVisible)
+			{
+				any = true;
+				if (pending is not null)
+					pending.IsVisible = true;
+				pending = null;
+			}
+		}
+		e.Cancel |= !any;
 	}
 
 	static async Task OpenAsync(OpenItem item)
@@ -162,11 +190,11 @@ static class CopyMenu
 	public static IReadOnlyList<RowItem> For(object? data) => data switch {
 		CommitRow { IsUncommitted: false } row => Commit(row.Commit),
 		CommitLine { IsUncommitted: false } line => [.. OnHost("Open", w => w.OpenCommitOnHostAsync(line.ShortSha)), .. Items(
-			("Short Hash", line.ShortSha), ("Subject", line.Subject), ("Message", line.Message))],
+			("Short Hash", line.ShortSha), ("Message", line.Message))],
 		CommitFileRow row => [.. File(PathCopy.ForRelative(row.Path)), .. Items(("Commit Hash", row.Sha))],
 		BranchRow row => Branch(row),
-		PrSummary pr => PullRequest(pr.Number, pr.Title, pr.HeadRefName, pr.BaseRefName, pr.Author?.Login, pr.HeadRefOid),
-		MergeQueueRow row => PullRequest(row.Entry.Pr, row.Entry.Title, null, null, null, row.Entry.HeadSha),
+		PrSummary pr => PullRequest(pr.Number, pr.HeadRefName, pr.BaseRefName),
+		MergeQueueRow row => PullRequest(row.Entry.Pr),
 		IssueRef issue => [.. Link(App.Workspace?.IssueUrlPrefix is { Length: > 0 } prefix ? prefix + issue.Number : null), .. Items(("Issue Number", issue.Number.ToString()), ("Title", issue.Title))],
 		CheckRow row => [.. Link(row.Check.Link), .. Items(("Check Name", row.Check.Name), ("Link", row.Check.Link))],
 		CheckLine line => [.. Link(line.Link), .. Items(("Check Name", line.Name), ("Link", line.Link))],
@@ -196,8 +224,7 @@ static class CopyMenu
 
 	static IReadOnlyList<RowItem> Commit(CommitInfo commit)
 		=> [.. OnHost("Open", w => w.OpenCommitOnHostAsync(commit.Sha)),
-			.. Items(("Commit Hash", commit.Sha), ("Short Hash", commit.ShortSha), ("Subject", commit.Subject),
-				("Message", commit.Message), ("Author", commit.Author))];
+			.. Items(("Commit Hash", commit.Sha), ("Message", commit.Message))];
 
 	/// <summary>An entry for the host's page of something, and the status line for why there
 	/// is none to open.</summary>
@@ -215,7 +242,7 @@ static class CopyMenu
 
 	static IReadOnlyList<RowItem> File(FilePathCopyTarget? file, int? line = null, bool oldSide = false)
 		=> file is null ? [] : [.. Opens(file, line, oldSide),
-			.. Items((Directory.Exists(file.Path) ? "Folder Name" : "File Name", file.Name), ("Path", file.Path), ("Relative Path", file.RelativePath))];
+			.. Items(("File Name", Directory.Exists(file.Path) ? null : file.Name), ("Path", file.Path), ("Relative Path", file.RelativePath))];
 
 	/// <summary>How the file or folder can be opened, which takes it being there: a file the
 	/// change deletes has a path and nothing at it. A line of the old side is a line of the
@@ -245,23 +272,21 @@ static class CopyMenu
 		=> [.. row.WorktreePath is { } worktree
 				? [new OpenItem("Open Worktree Folder", w => w.OpenFolderAsync(worktree))] : (RowItem[])[],
 			.. Items((row.IsStash ? "Stash Name" : "Branch Name", row.Info.Name), ("Commit Hash", row.Info.Sha),
-				("Subject", row.Info.Subject), ("Worktree Path", row.WorktreePath)),
-			.. row.PrNumber is { } number ? PullRequest(number, null, null, null, null, null) : []];
+				("Worktree Path", row.WorktreePath)),
+			.. row.PrNumber is { } number ? PullRequest(number) : []];
 
-	static IReadOnlyList<RowItem> PullRequest(
-		int number, string? title, string? head, string? @base, string? author, string? headSha)
+	static IReadOnlyList<RowItem> PullRequest(int number, string? head = null, string? @base = null)
 	{
 		List<RowItem> items = [.. OnHost("Open PR", w => w.OpenPrOnHostAsync(number)), new CopyItem("PR Number", number.ToString())];
 		if (App.Workspace is { } workspace)
 			items.Add(new CopyItem("PR Link", () => workspace.Host.PrUrlAsync(number)));
-		items.AddRange(Items(("PR Title", title), ("Head Branch", head), ("Base Branch", @base),
-			("Author", author), ("Head Commit Hash", headSha)));
+		items.AddRange(Items(("Head Branch", head), ("Base Branch", @base)));
 		return items;
 	}
 
 	static IReadOnlyList<RowItem> Repository(string path)
 		=> [.. Directory.Exists(path) ? [new OpenItem("Open Folder", w => w.OpenFolderAsync(path))] : (RowItem[])[],
-			.. Items(("Path", path), ("Folder Name", Path.GetFileName(path))),
+			.. Items(("Path", path)),
 			new CopyItem("Remote URL", async () => await new GitService(path).GetRemoteUrlAsync())];
 
 	static IReadOnlyList<RowItem> Worktree(string path)
@@ -277,13 +302,10 @@ static class CopyMenu
 		if (workspace.WorktreePath is { } worktree)
 			items.AddRange(Worktree(worktree));
 		if (workspace.CurrentPr is { } pr)
-			items.AddRange(PullRequest(pr.Number, pr.Title, pr.HeadRefName, pr.BaseRefName, pr.Author?.Login, null));
+			items.AddRange(PullRequest(pr.Number, pr.HeadRefName, pr.BaseRefName));
 		else if (workspace.LocalRange is { } range)
 			items.AddRange(Items(("Head Revision", range.Head), ("Base Revision", range.Base)));
-		items.AddRange(Items(("Commit Being Read", workspace.Scopes.Commit?.Sha),
-			("Head Commit Hash", workspace.HeadSha), ("Base Commit Hash", workspace.BaseSha)));
-		items.Add(new CopyItem("Remote URL", async () => await workspace.Git.GetRemoteUrlAsync()));
-		items.AddRange(Items(("Repository Path", workspace.RepoPath), ("Worktree Path", workspace.WorktreePath)));
+		items.AddRange(Items(("Head Commit Hash", workspace.HeadSha), ("Worktree Path", workspace.WorktreePath)));
 		return items;
 	}
 }
