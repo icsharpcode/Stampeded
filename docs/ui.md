@@ -84,7 +84,7 @@ Root (IRootDock)
 +- mainLayout: ProportionalDock, Horizontal
    +- leftDock: ProportionalDock (Proportion 0.2, Vertical)
    |  \- filesDock: ToolDock "FilesDock", Alignment.Left
-   |     \- Explorer*, Structure, Map                      (* active)
+   |     \- Explorer*, Structure                           (* active)
    +- ProportionalDockSplitter
    \- rightSide: ProportionalDock, Vertical
       +- Documents: DocumentDock "Documents", IsCollapsable = false
@@ -94,7 +94,7 @@ Root (IRootDock)
             Checks, MergeQueue, Tests, Run, Log
 ```
 
-Pane ids: `Explorer`, `Map`, `Structure`, `References`, `CallGraph`, `Comments`, `Commits`,
+Pane ids: `Explorer`, `Structure`, `References`, `CallGraph`, `Comments`, `Commits`,
 `History`, `Checks`, `MergeQueue`, `Tests`, `Run`, `Log`.
 
 Each pane is recorded in `panes: Dictionary<string, (Tool Pane, ToolDock Home)>`:
@@ -748,7 +748,6 @@ needs nothing more.
 | **Explorer** (`Explorer`) | scope header + **hosts `PrFilesPaneView` and `FileBrowserPaneView`** in a 2:3 split | `workspace.Scopes`, `ReviewChanged` | enter/step/exit commit scope, since-last-pass + baseline dropdown, VS Code, open PR, open Review doc, reload, close review |
 | **PR files** (in Explorer) | tree of changed files, compacted single-child directory runs; per row: change marker, name, +/- counts, comment badge (amber open / green settled), `new!` since-last-pass, coverage badge, viewed checkbox | `workspace.ReadingOrder`, `Store.IsViewed`, `Comments`, `Coverage` | selection opens the file; Toggle Viewed; `TestsFirst` checkbox |
 | **File browser** (in Explorer) | `SharpTreeView` over the head worktree, lazily enumerated, skipping `bin/obj/.git/.vs/node_modules` | `workspace.WorktreePath`, rebuilt on `SemanticsChanged` | double-click opens a source view; `RevealAsync` follows the active document |
-| **Change map** (`Map`) | project -> file -> member, coloured by kind | `workspace.ChangeMap` | click jumps |
 | **Structure** (`Structure`) | outline of the **active** diff, members tinted by how much of their range the change touches | `GetOutlineAsync(relPath, sideText)` - the *text on screen* | double-click jumps |
 | **References** (`References`) | find-references hits, `*` marking hits on changed lines; also narrates semantic load state | `ReferencesAvailable`, `SemanticsChanged` | double-click opens |
 | **Call graph** (`CallGraph`) | member -> `Incoming calls` / `Outgoing calls` buckets (lazily loaded, placeholder row holds the expander open) + per-call-site rows | `GetCallsAsync`, rooted by `CallGraphRequested` | "Only members this review changes" checkbox re-roots the tree, since children are fetched once per node |

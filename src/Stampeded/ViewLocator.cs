@@ -26,7 +26,6 @@ public class ViewLocator : IDataTemplate
 		[typeof(PrFilesPaneViewModel)] = () => new Panes.PrFilesPaneView(),
 		[typeof(ReferencesPaneViewModel)] = () => new Panes.ReferencesPaneView(),
 		[typeof(CallGraphPaneViewModel)] = () => new Panes.CallGraphPaneView(),
-		[typeof(ChangeMapPaneViewModel)] = () => new Panes.ChangeMapPaneView(),
 		[typeof(StructurePaneViewModel)] = () => new Panes.StructurePaneView(),
 		[typeof(FileBrowserPaneViewModel)] = () => new Panes.FileBrowserPaneView(),
 		[typeof(ChecksPaneViewModel)] = () => new Panes.ChecksPaneView(),
