@@ -7,11 +7,23 @@
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
     <!-- A second decision the action carries, for the dialogs that have one. Hidden unless the
          caller names it, so every other confirmation keeps the shape it had. -->
+    <!-- What the question is about, when that is a listing: as many lines as fit a small box,
+         the rest behind a scroll bar, and selectable because someone will want to copy a path. -->
+    <Border x:Name="DetailsBox" IsVisible="False" MaxHeight="170" Padding="6"
+            BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderMidBrush}">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+        <SelectableTextBlock x:Name="DetailsText" FontFamily="monospace" FontSize="12" />
+      </ScrollViewer>
+    </Border>
     <CheckBox x:Name="OptionCheck" IsVisible="False" />
-    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-      <Button x:Name="AlternateButton" IsVisible="False" Click="OnAlternate" />
-      <Button x:Name="ConfirmButton" IsDefault="True" Click="OnConfirm" />
-      <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
-    </StackPanel>
+    <DockPanel>
+      <!-- Apart from the answers: it does something and leaves the question open. -->
+      <Button x:Name="ActionButton" DockPanel.Dock="Left" IsVisible="False" Click="OnAction" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button x:Name="AlternateButton" IsVisible="False" Click="OnAlternate" />
+        <Button x:Name="ConfirmButton" IsDefault="True" Click="OnConfirm" />
+        <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
+      </StackPanel>
+    </DockPanel>
   </StackPanel>
 </Window>

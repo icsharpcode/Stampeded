@@ -1179,12 +1179,16 @@ public class StartDocumentViewModel : Document
 					State.Status = $"Delete of {branch} stopped: {ex.Message}";
 					return;
 				}
+				// The question first and the files last, so the listing sits directly under the
+				// sentence that introduces it.
 				var choice = await new ConfirmWindow("Delete branch with dirty worktree",
-					$"The worktree for {branch} contains modified or untracked files:\n{ex.Path}\n\n"
-					+ "Delete the worktree and discard those files, or keep the worktree by committing "
-					+ "its current contents and switching it to detached HEAD before deleting the branch?",
+					$"Delete the worktree for {branch} and discard the files below, or keep the worktree by "
+					+ "committing its current contents and switching it to detached HEAD before deleting "
+					+ $"the branch?\n\n{ex.Path} contains modified or untracked files:",
 					"Keep worktree", DirtyWorktreeDisposition.KeepDetachedCommit,
 					"Delete worktree", DirtyWorktreeDisposition.Delete)
+					.WithDetails(ex.Status)
+					.WithAction("Open worktree", () => workspace.OpenUrlAsync(ex.Path).HandleExceptions())
 					.ShowDialog<DirtyWorktreeDisposition?>(owner);
 				if (choice is null or DirtyWorktreeDisposition.Refuse)
 				{
