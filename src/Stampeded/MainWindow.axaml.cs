@@ -383,6 +383,7 @@ public partial class MainWindow : Window
 		if (s is NativeMenuItem { CommandParameter: string id })
 			App.Workspace?.Factory?.ShowPane(id);
 	}
+	void OnResetLayout(object? s, EventArgs e) => Vm?.ResetLayout();
 	void OnPruneWorktrees(object? s, EventArgs e) => App.Workspace?.PruneWorktreeCacheAsync().HandleExceptions();
 
 	// On the start page, which is where the branches are listed and where the outcome is said.

@@ -64,7 +64,8 @@ changes** to cut the graph down to the part the pull request is actually about.
 
 ## 7. Structure and changed members
 
-**Structure** shares the Explorer's corner. It is the outline of the file in front, with the members the change touches tinted:
+**Structure** shares the Explorer's corner. It is the outline of the file in front,
+with the members the change touches tinted:
 
 ![The outline of the file in front](images/02-07-structure.png)
 

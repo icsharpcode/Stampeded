@@ -20,7 +20,7 @@ static class UserData
 			string path = PathFor(fileName);
 			return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
 		}
-		catch (IOException)
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
 			return null;
 		}
@@ -34,7 +34,7 @@ static class UserData
 			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 			File.WriteAllText(path, content);
 		}
-		catch (IOException)
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
 		}
 	}
