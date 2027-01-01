@@ -342,7 +342,13 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	public event Action? ChecksLoaded;
 	public event Action<string, string>? PickaxeRequested;
 
-	public void RequestPickaxe(string text, string path) => PickaxeRequested?.Invoke(text, path);
+	/// <summary>Searches the history for a text, and brings up the pane that answers: asked for
+	/// from the diff, an answer behind another tab looks like none.</summary>
+	public void RequestPickaxe(string text, string path)
+	{
+		Factory?.ShowPane("History");
+		PickaxeRequested?.Invoke(text, path);
+	}
 
 	/// <summary>Asks the Checks pane (which owns the gh call) to re-fetch CI state;
 	/// results arrive through <see cref="ChecksLoaded"/> as usual.</summary>

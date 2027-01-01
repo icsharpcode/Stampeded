@@ -196,7 +196,6 @@
           <NativeMenuItem Header="Panes">
             <NativeMenu>
               <NativeMenuItem Header="Explorer" CommandParameter="Explorer" Click="OnShowPane" />
-              <NativeMenuItem Header="Change Map" CommandParameter="Map" Click="OnShowPane" />
               <NativeMenuItem Header="Structure" CommandParameter="Structure" Click="OnShowPane" />
               <NativeMenuItem Header="References" CommandParameter="References" Click="OnShowPane" />
               <NativeMenuItem Header="Call Graph" CommandParameter="CallGraph" Click="OnShowPane" />
