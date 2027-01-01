@@ -81,31 +81,34 @@ pane set is small and closed.
 
 ```
 Root (IRootDock)
-+- mainLayout: ProportionalDock, Horizontal
-   +- leftDock: ProportionalDock (Proportion 0.2, Vertical)
-   |  \- filesDock: ToolDock "FilesDock", Alignment.Left
-   |     \- Explorer*, Structure                           (* active)
-   +- ProportionalDockSplitter
-   \- rightSide: ProportionalDock, Vertical
+\- split, side by side
+   +- strip "FilesDock", left edge, 0.2
+   |  \- Explorer*, Structure                              (* active)
+   \- split, one above the other
       +- Documents: DocumentDock "Documents", IsCollapsable = false
-      +- ProportionalDockSplitter
-      \- bottomDock: ToolDock "BottomDock", Alignment.Bottom, Proportion 0.28
-         \- References*, CallGraph, Comments, Commits, History,
-            Checks, MergeQueue, Tests, Run, Log
+      \- strip "BottomDock", bottom edge, 0.28
+         \- References*, Comments, Commits, History, Checks, Tests
+
+hidden: CallGraph, MergeQueue, Run, Log
 ```
 
-Pane ids: `Explorer`, `Structure`, `References`, `CallGraph`, `Comments`, `Commits`,
-`History`, `Checks`, `MergeQueue`, `Tests`, `Run`, `Log`.
-
-Each pane is recorded in `panes: Dictionary<string, (Tool Pane, ToolDock Home)>`:
+That is `Default`, a `PaneLayout` (`Stampeded.Core/Infra`), and a saved layout is another one:
+`Build` makes the window from either. A hidden pane exists and does its work all the same; it is
+only in no strip. Each has a command that shows it, and all are under View > Panes.
 
 ```csharp
 public T? Pane<T>(string id) where T : Tool
 public void ShowPane(string id)
 ```
 
-`ShowPane` re-adds the pane to its **home** dock when it is nowhere in the layout (`FindDockable`
-walks `RootDock` and every floating `Window.Layout`), then activates and focuses it.
+`ShowPane` puts a pane that is not in the window back into its strip, and makes the strip again when
+it went with its last pane. Then it activates and focuses the pane.
+
+`Save` writes `layout.json` when the workspace shuts down: on closing the window and on switching to
+another repository. `PaneLayout.Parse` refuses what no window can be built from and drops panes this
+version does not have; a pane docked as a tab among the documents is saved there; one the file does not mention goes to its default place. **Floating windows
+are not restored**: their panes come back in their strips. View > Panes > Reset Layout goes back to
+`Default` without closing what is open.
 
 ### Documents
 
@@ -657,6 +660,7 @@ read is a preference that was never set.
 | `zoom.txt` | `ZoomPreference` | the zoom, clamped on load |
 | `window.txt` | `WindowPlacement` | `x y w h normal\|maximized` |
 | `recent-repos.txt` | `RecentRepos` | up to 10 paths, existing directories only |
+| `layout.json` | `StampededDockFactory` | how the window is divided and which panes are in it |
 | `tab-rows.txt` | `TabRowsPreference` | `multi` / `single` |
 | `diff-layout.txt` | `DiffLayoutPreference` | `side-by-side` / `unified` |
 | `word-wrap.txt` | `WordWrapPreference` | `on` / `off`; the unified diff only - side by side stays one row per line so its panes align |

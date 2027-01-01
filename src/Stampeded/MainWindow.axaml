@@ -207,6 +207,9 @@
               <NativeMenuItem Header="History" CommandParameter="History" Click="OnShowPane" />
               <NativeMenuItem Header="Run" CommandParameter="Run" Click="OnShowPane" />
               <NativeMenuItem Header="Log" CommandParameter="Log" Click="OnShowPane" />
+              <NativeMenuItemSeparator />
+              <NativeMenuItem Header="Reset Layout" Click="OnResetLayout"
+                              ToolTip="Put every pane back where it is by default. What is open stays open." />
             </NativeMenu>
           </NativeMenuItem>
           <!-- Keyed by the theme's own name, which is also what the click hands on. -->
