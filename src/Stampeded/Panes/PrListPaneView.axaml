@@ -26,7 +26,6 @@
       <ListBox.ContextMenu>
         <ContextMenu>
           <MenuItem Header="Open Review (double-click)" Click="OnOpenClicked" />
-          <MenuItem Header="{Binding HostName, StringFormat='Open on {0}'}" Click="OnOpenOnHostClicked" />
         </ContextMenu>
       </ListBox.ContextMenu>
       <ListBox.ItemTemplate>

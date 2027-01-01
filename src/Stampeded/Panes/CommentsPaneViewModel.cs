@@ -148,12 +148,6 @@ public class CommentsPaneViewModel : Tool
 		}
 	}
 
-	public void OpenOnHost(CommentRow row)
-	{
-		if (row.Url is { Length: > 0 } url)
-			workspace.OpenUrlAsync(url).HandleExceptions();
-	}
-
 	public void Open(CommentRow row)
 	{
 		// Line-less (outdated, unapproximable) comments still open their file: the

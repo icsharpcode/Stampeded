@@ -780,6 +780,13 @@ data context on the way offers.
 - **The search stops at the menu's owner**: the file tree's menu is about files, not about the
   review the tree sits in. It also stops at anything with a `ContextFlyout` - a `TextBox` and a
   `SelectableTextBlock` already copy - and inside a menu or popup.
+- **What has a page gets `Open on <host>` or `Open Link`** from here too, so no view adds its own. A
+  link is opened only when it is http(s): a check's comes from whatever service ran it.
+- **What is on disk also gets `Open ...` entries** (`OpenItem`), above the copies: a file opens in
+  VS Code at its line, or its containing folder in the file manager; a line of the old side opens in
+  the base checkout. A file is never handed to the desktop's default opener - it comes from the change
+  under review, and for a script "open" means "run". Folders go through
+  `ReviewWorkspace.OpenFolderAsync`, not `OpenUrlAsync`, for the same reason.
 - **The text is asked for on click** (`CopyItem.Text` is a `Func<Task<string?>>`), because a pull
   request's link is a question to the host and a remote's address one to git.
 - The Explorer, the Overview and the Review document stand for the review as a whole and offer its

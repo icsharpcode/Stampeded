@@ -561,6 +561,8 @@ public partial class DiffDocumentView : UserControl, IReviewDocumentView
 		CtxFindReferences.IsEnabled = ready;
 		CtxHighlightOccurrences.IsEnabled = ready;
 		CtxCallGraph.IsEnabled = ready;
+		CtxFirstCommit.IsVisible = CtxNextCommit.IsVisible = CtxPrevCommit.IsVisible = CtxLastCommit.IsVisible
+			= App.Workspace?.Scopes.Commit is not null;
 	}
 
 	void OnCtxGoToDefinition(object? s, RoutedEventArgs e) => GoToDefinitionCommand();

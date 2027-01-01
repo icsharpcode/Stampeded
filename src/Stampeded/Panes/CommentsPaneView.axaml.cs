@@ -23,20 +23,13 @@ public partial class CommentsPaneView : UserControl
 			vm.Open(row);
 	}
 
-	void OnOpenOnHost(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-	{
-		if (DataContext is CommentsPaneViewModel vm && CommentList.SelectedItem is CommentRow row)
-			vm.OpenOnHost(row);
-	}
-
-	/// <summary>Offers only what the selected comment can be: a draft is deletable and has no
-	/// page on GitHub, a posted one is the other way round.</summary>
+	/// <summary>Offers only what the selected comment can be: a draft can be deleted, and only
+	/// a posted one has a thread to resolve.</summary>
 	void OnCommentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 	{
 		var row = CommentList.SelectedItem as CommentRow;
 		GoToItem.IsEnabled = row is not null;
 		DeleteDraftItem.IsEnabled = row?.IsDraft == true;
-		OpenOnHostItem.IsEnabled = row?.Url is { Length: > 0 };
 		// One entry per direction rather than a toggle: which one is offered says what the
 		// thread is now, without the reader having to read the row's badge first.
 		ResolveItem.IsEnabled = row is { CanResolve: true, IsResolved: false };

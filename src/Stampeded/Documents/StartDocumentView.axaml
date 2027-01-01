@@ -203,7 +203,6 @@
         <ListBox.ContextMenu>
           <ContextMenu>
             <MenuItem Header="Open Review (double-click)" Click="OnPrOpen" />
-            <MenuItem Header="{Binding HostName, StringFormat='Open on {0}'}" Click="OnPrOpenOnHost" />
             <!-- Only on a draft: there is nothing to take out of draft otherwise, and an item
                  that would report that is worse than one that is not offered. -->
             <MenuItem Header="Ready for Review" Click="OnPrMarkReady"
@@ -379,7 +378,7 @@
                TextInput="OnListTextInput" KeyDown="OnListKeyDown"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled">
         <ListBox.ContextMenu>
-          <ContextMenu>
+          <ContextMenu Opening="OnBranchMenuOpening">
             <MenuItem Header="Open Review (double-click)" Click="OnBranchOpen" />
             <MenuItem Header="Create Branch from Stash..." Click="OnCreateBranchFromStash"
                       IsVisible="{Binding State.ShowStashes}" />
@@ -389,9 +388,6 @@
             <MenuItem Header="Pull from Remote" Click="OnPullBranch"
                       IsVisible="{Binding !State.ShowStashes}"
                       ToolTip.Tip="Fast-forward this branch to the remote's copy; a diverged branch is left alone" />
-            <MenuItem Header="Open Worktree" Click="OnOpenWorktree"
-                      IsVisible="{Binding !State.ShowStashes}"
-                      ToolTip.Tip="Open the checkout that has this branch in the file manager" />
             <MenuItem Header="Delete Merged Branch" Click="OnDeleteBranch"
                       IsVisible="{Binding !State.ShowStashes}"
                       ToolTip.Tip="Delete this local branch, if it is already in the default branch" />
@@ -401,9 +397,7 @@
             <MenuItem Header="Rebase onto Default Base" Click="OnRebaseBranch"
                       IsVisible="{Binding !State.ShowStashes}"
                       ToolTip.Tip="Rebase this branch onto the default base. A branch no checkout has is rebased in a throwaway worktree; one that a checkout has is rebased there, so that checkout moves with it" />
-            <MenuItem Header="Rebase PR onto its Target (server-side)" Click="OnRebasePr"
-                      IsVisible="{Binding !State.ShowStashes}" />
-            <MenuItem Header="{Binding HostName, StringFormat='Open PR on {0}'}" Click="OnBranchPrOnHost"
+            <MenuItem Header="Rebase PR onto its Target (server-side)" x:Name="RebasePrItem" Click="OnRebasePr"
                       IsVisible="{Binding !State.ShowStashes}" />
           </ContextMenu>
         </ListBox.ContextMenu>

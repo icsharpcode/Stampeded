@@ -31,12 +31,6 @@ public partial class PrListPaneView : UserControl
 			vm.Open(pr);
 	}
 
-	void OnOpenOnHostClicked(object? sender, RoutedEventArgs e)
-	{
-		if (PullRequestList.SelectedItem is PrSummary pr)
-			App.Workspace?.OpenPrOnHostAsync(pr.Number).HandleExceptions();
-	}
-
 	void OnRefreshClicked(object? sender, RoutedEventArgs e)
 	{
 		if (DataContext is PrListPaneViewModel vm)
