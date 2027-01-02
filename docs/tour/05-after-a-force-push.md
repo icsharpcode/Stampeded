@@ -1,9 +1,9 @@
 # Tour 5: Come back after a force push
 
 You've read a pull request. Then the author rebases onto a newer `main`, amends a commit and
-force-pushes. On the web you're more or less starting over: the commits you read are gone,
-and "changes since your last review" is either unavailable or full of other people's work
-that came along with the rebase.
+force-pushes. GitHub unticks the files that changed and can compare the two pushes, but that
+comparison is full of other people's work that came along with the rebase. Finding the
+author's own edits in it is up to you.
 
 This tour needs a push, so you can't follow it in the shared demo repository. Fork it and run
 its `stage.ps1` if you want to try it yourself.
@@ -40,6 +40,10 @@ difference between the two pushes.
 The trick: this isn't old head against new head. The work you already read is replayed onto
 the new base as a tree, and the new head is diffed against that. The window stays orange for
 as long as you're in this scope.
+
+If the new base touched the same lines you had read, the replay conflicts. For those
+lines the base's version is used, so they can show more than the author's edits. The line at the
+top says how many files that affects.
 
 **Review > Last Pass Was** lets you pick what counts as your last pass: the last file you
 ticked off (the default, because opening a review isn't the same as reading it), your last

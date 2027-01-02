@@ -4,6 +4,9 @@ Each tour takes under five minutes and stands on its own, so pick whichever one 
 curious about. They assume you review code regularly and want to see what this tool gives
 you that a web diff doesn't.
 
+Only time for one? Take [tour 5](05-after-a-force-push.md): you've read a pull request, the
+author force-pushes, and you read only what they changed.
+
 Every screenshot was taken in
 [christophwille/stampeded-demo](https://github.com/christophwille/stampeded-demo), a small C#
 solution whose pull requests are staged for exactly this and kept open. You can follow every

@@ -1,16 +1,17 @@
 # Pull-request hosts and review state
 
-`src/Stampeded.Core/{PullRequests,GitHub,AzureDevOps,MergeQueue,Review}`.
+`src/Stampeded.Core/{PullRequests,GitHub,AzureDevOps,Bitbucket,MergeQueue,Review}`.
 
 ## Shape of the layer
 
 ```
-PullRequestHosts.ForAsync(repoPath)      <- decided once per workspace, from origin's URL
+PullRequestHosts.TryForAsync(repoPath)   <- decided once per workspace, from the remote's URL
         |
         v
 IPullRequestHost                          <- the only vocabulary above this line is GitHub's
    |-- GitHubService(repoPath)                      over `gh`
-   \-- AzureDevOpsService(repoPath, org, project, repo)   over `az` + the azure-devops extension
+   |-- AzureDevOpsService(repoPath, org, project, repo)   over `az` + the azure-devops extension
+   \-- BitbucketService(repoPath, baseUrl, project, repo)  over `curl` + .netrc (Data Center)
 
 PrCache           <- what only the host knows, on disk, so a review opens offline
 ReviewStateStore  <- what the *reader* did, on disk, per review
@@ -18,25 +19,30 @@ CommentAnchor     <- glue that survives a force-push
 MergeQueueService <- a queue in a git ref, driven through IPullRequestHost
 ```
 
-Everything outside the two implementations speaks GitHub: `APPROVE` / `REQUEST_CHANGES` /
+Everything outside the implementations speaks GitHub: `APPROVE` / `REQUEST_CHANGES` /
 `COMMENT`, `APPROVED` / `CHANGES_REQUESTED`, `LEFT` / `RIGHT`, `MERGEABLE` / `CONFLICTING`, `CLEAN`
-/ `UNSTABLE` / `BLOCKED` / `BEHIND` / `DIRTY` / `DRAFT`. Azure DevOps translates into that inside
-`AzureDevOpsService` and nowhere else. The only thing a pane may say out loud about which host
+/ `UNSTABLE` / `BLOCKED` / `BEHIND` / `DIRTY` / `DRAFT`. Azure DevOps and Bitbucket translate into
+that inside their own service and nowhere else. The only thing a pane may say out loud about which host
 answered is `IPullRequestHost.Name`, surfaced as `ReviewWorkspace.HostName`.
 
 ### Host selection
 
-`PullRequestHosts.ForAsync` (`PullRequestHosts.cs:16`):
+`PullRequestHosts.TryForAsync`:
 
-1. `git config --get remote.origin.url`, with **exit 1 accepted** (`:39`) - a clone that was never
-   pushed is an answer, not a failure.
-2. `AzureDevOpsUrl.TryParse(origin, ...)` decides. Anything it does not parse is GitHub **on
-   purpose**: `gh` also serves GitHub Enterprise hosts, which cannot be enumerated here.
-3. `STAMPEDED_PR_HOST=github|azdo` overrides (`:19`). Note the override still uses the org/project/
-   repo the parse produced - forcing `azdo` on a GitHub clone constructs
-   `AzureDevOpsService("", "", "")` and every command will fail.
+1. The remote comes from `GitService.GetRemoteAsync`, its URL from `git config --get`. A clone with
+   no remote is an answer, not a failure.
+2. `AzureDevOpsUrl`, `GitHubUrl` and `BitbucketUrl` are asked in that order, and the first that
+   parses the URL decides.
+3. When none does, the answer is `null`, and opening a repository asks whether to use GitHub
+   (`App.ResolveHostAsync`). That is the way in for a GitHub Enterprise server, which `gh` serves but
+   whose address says nothing recognizable.
+4. `STAMPEDED_PR_HOST=github|azdo|bitbucket` overrides. Note the override still uses the names the
+   parse produced - forcing `azdo` on a GitHub clone constructs `AzureDevOpsService("", "", "")` and
+   every command will fail.
 
 ## IPullRequestHost - the contract
+
+Bitbucket Data Center has [a section of its own](#bitbucketservice---bitbucket-data-center) below.
 
 | Member | Meaning | GitHub | Azure DevOps |
 | --- | --- | --- | --- |
@@ -334,6 +340,41 @@ blocks completion outright, where GitHub's request-for-changes is a reviewer ask
 | **Stale-review marker** | `CommitId: null` - the marker never appears |
 | **A ```suggestion``` block** | nothing host-specific; it posts as a plain code block, which Azure DevOps renders and nobody can apply |
 | **The merge-queue drainer** | `HasMergeQueueWorkflowAsync` -> `false`; the queue is drained by whoever has the window open |
+
+## BitbucketService - Bitbucket Data Center
+
+There is no first-party CLI like `gh` or `az`, so the external tool is `curl` against the REST API.
+It is still a command in the log, with the route but not the full command line.
+
+**Signing in** is `.netrc`: `curl --netrc`, or `--netrc-file` with what `STAMPEDED_NETRC` names. The
+viewer's login is `STAMPEDED_BITBUCKET_USER`, else the `login` of the server's entry in that file.
+
+**The web address** is taken from the remote's URL. An SSH remote names the host git talks to, which
+can differ from the web address or lack its context path. `STAMPEDED_BITBUCKET_BASE_URL` states it for
+one run, `git config stampeded.bitbucketBaseUrl` for good (`--global` covers every clone of the
+server). As long as no request has been answered, a failure says how to set it.
+
+| | On Bitbucket Data Center |
+| --- | --- |
+| PR head | fetched by the commit Bitbucket names, or by the source branch when it names none |
+| Previous head | `PrDetail.ComparisonBaseSha`, from the pull request's history: the head before the current one; when the history does not say, the parent of the first commit |
+| Verdict | `APPROVE` -> `APPROVED`, `REQUEST_CHANGES` -> `NEEDS_WORK`, on the participant; comments are posted first, as on Azure DevOps |
+| Own approval | refused here, although the server may allow it |
+| Threads | a comment root is the thread; its id is `"{prNumber}/{commentId}"`, and resolving sets its `state` |
+| Merge | `merge` -> `no-ff`, `squash` -> `squash`; only these two are offered |
+| Server-side branch update | supported, through the `rebase` route of the git REST API |
+
+Not supported:
+
+| Not supported | How it surfaces |
+| --- | --- |
+| **Pull requests from forks** | `RefusedException`, saying that no source branch was named |
+| **Checks and their logs** | `GetChecksAsync` is empty and `GetFailedLogAsync` refuses |
+| **Rebase merges** | `RefusedException` |
+| **Deleting the branch with the merge** | `MergePrAsync` ignores `deleteBranch`; the branch stays |
+| **Titles and links for `#N`** | `null`, so `#N` stays plain text |
+| **When a review was submitted** | `SubmittedAt: null` |
+| **The merge-queue drainer** | `HasMergeQueueWorkflowAsync` -> `false`, as on Azure DevOps |
 
 ## PrCache - reading a pull request without the host
 
