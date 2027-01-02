@@ -198,9 +198,9 @@
       </Grid>
       <!-- An empty list is an answer only when it says which one: no pull requests, or no
            host to ask. -->
-      <TextBlock DockPanel.Dock="Bottom" Margin="2,4,0,0" FontSize="12" Opacity="0.75"
-                 TextWrapping="Wrap" Text="{Binding PrList.State.Status}"
-                 IsVisible="{Binding !PrList.Items.Count}" />
+      <SelectableTextBlock DockPanel.Dock="Bottom" Margin="2,4,0,0" FontSize="12" Opacity="0.75"
+                           TextWrapping="Wrap" Text="{Binding PrList.State.Status}"
+                           IsVisible="{Binding !PrList.Items.Count}" />
       <!-- Loading says so inside the list, which is the thing that is empty. In the header it
            shared a row with the buttons and lost. -->
       <Panel>
@@ -313,9 +313,9 @@
       </Panel>
     </DockPanel>
     <DockPanel Grid.Column="4" IsVisible="{Binding NoRepository, Converter={x:Static ObjectConverters.IsNull}}">
-      <TextBlock DockPanel.Dock="Bottom" Margin="2,4,0,0" FontSize="12" Opacity="0.75"
-                 TextWrapping="Wrap" Text="{Binding State.RefsStatus}"
-                 IsVisible="{Binding State.RefsStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock DockPanel.Dock="Bottom" Margin="2,4,0,0" FontSize="12" Opacity="0.75"
+                           TextWrapping="Wrap" Text="{Binding State.RefsStatus}"
+                           IsVisible="{Binding State.RefsStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <Grid DockPanel.Dock="Top" Classes="header" ColumnDefinitions="*,Auto">
         <Panel Classes="headtitle">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -377,10 +377,10 @@
       </Border>
       <!-- Two lines at most, with the whole of it on hover: a git fatal is several lines of
            advice, and letting it wrap freely pushed the list it is reporting about off screen. -->
-      <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" FontSize="12" Opacity="0.85"
-                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                 Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
-                 IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" FontSize="12" Opacity="0.85"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                           Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
+                           IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <Panel>
       <ListBox x:Name="BranchList" ItemsSource="{Binding Branches}" DoubleTapped="OnBranchDoubleTapped"
                TextInput="OnListTextInput" KeyDown="OnListKeyDown"

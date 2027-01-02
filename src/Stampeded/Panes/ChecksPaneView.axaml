@@ -13,7 +13,7 @@
               ToolTip.Tip="{Binding HostName, StringFormat='Refresh - re-fetch CI check state from {0}'}">
         <Image Source="{x:Static app:Images.Refresh}" />
       </Button>
-      <TextBlock Margin="6,4" Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}" />
+      <SelectableTextBlock Margin="6,4" Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}" />
     </DockPanel>
     <ListBox x:Name="CheckList" ItemsSource="{Binding Items}" DoubleTapped="OnDoubleTapped"
              FontFamily="monospace" FontSize="12">
