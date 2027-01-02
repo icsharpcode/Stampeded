@@ -26,7 +26,11 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 	SemanticState state = SemanticState.Loading;
 	string detail = "";
 
-	public LspSemanticProvider(LspConnection connection, string rootPath, string name)
+	readonly bool awaitsReadiness;
+
+	/// <param name="awaitsReadiness"><see cref="LspServerSpec.AnnouncesReadiness"/> of the
+	/// server on the other end.</param>
+	public LspSemanticProvider(LspConnection connection, string rootPath, string name, bool awaitsReadiness = false)
 	{
 		this.connection = connection;
 		this.rootPath = rootPath;
@@ -34,7 +38,8 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 		tokenTypes = ReadTokenLegend(connection.Capabilities);
 		// A server that says it loads asynchronously answers about nothing until it says
 		// otherwise; one that says nothing was ready when it answered initialize.
-		state = Experimental(connection.Capabilities, "loadsAsynchronously")
+		this.awaitsReadiness = awaitsReadiness;
+		state = awaitsReadiness || Experimental(connection.Capabilities, "loadsAsynchronously")
 			? SemanticState.Loading
 			: SemanticState.Ready;
 		detail = name;
@@ -52,6 +57,11 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 
 	void OnNotification(string method, JsonElement parameters)
 	{
+		if (method == "language/status")
+		{
+			OnLanguageStatus(parameters);
+			return;
+		}
 		if (method != "stampeded/state" || parameters.ValueKind != JsonValueKind.Object)
 			return;
 		if (parameters.TryGetProperty("state", out var reported)
@@ -62,6 +72,36 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 		detail = parameters.TryGetProperty("detail", out var reportedDetail)
 			? $"{name}: {reportedDetail.GetString()}"
 			: name;
+		StateChanged?.Invoke();
+	}
+
+	/// <summary>
+	/// Eclipse JDT LS's account of itself: "Starting" with a line of progress while it imports
+	/// the build, then "ServiceReady" once. Ready is final - the server goes on reporting
+	/// background work in the same notification afterwards, and a kept notification can be
+	/// delivered after a live one, so nothing that follows is allowed to mean loading again.
+	/// </summary>
+	void OnLanguageStatus(JsonElement parameters)
+	{
+		if (!awaitsReadiness || state == SemanticState.Ready || parameters.ValueKind != JsonValueKind.Object)
+			return;
+		string type = parameters.TryGetProperty("type", out var reported) ? reported.GetString() ?? "" : "";
+		string message = parameters.TryGetProperty("message", out var text) ? text.GetString() ?? "" : "";
+		if (type == "ServiceReady")
+		{
+			state = SemanticState.Ready;
+			detail = name;
+		}
+		else if (type is "Starting" or "Message" or "Error")
+		{
+			if (type == "Error")
+				CliLog.Write(name, $"reports an error while loading: {message}");
+			detail = $"{name}: {message}";
+		}
+		else
+		{
+			return;
+		}
 		StateChanged?.Invoke();
 	}
 
@@ -138,6 +178,7 @@ public sealed class LspSemanticProvider : ISemanticProvider, IDecompileTargets
 		".c" => "c",
 		".cc" or ".cpp" or ".cxx" or ".h" or ".hh" or ".hpp" or ".hxx" => "cpp",
 		".py" or ".pyi" => "python",
+		".java" => "java",
 		".cs" => "csharp",
 		".ts" => "typescript",
 		".js" => "javascript",

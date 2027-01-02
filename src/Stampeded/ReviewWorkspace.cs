@@ -2451,6 +2451,9 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 					await LoadPythonAsync(languageExtensions, ct);
 				else if (language == "cpp")
 					await LoadConfiguredLanguageAsync("C++", LanguageServers.Cpp(RepoPath), languageExtensions, ct);
+				else if (language == "java")
+					await LoadConfiguredLanguageAsync("Java", LanguageServers.Java(), languageExtensions, ct,
+						LanguageServers.JavaAt);
 			}
 			if (!startedAny)
 			{
@@ -2492,9 +2495,9 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	}
 
 	async Task LoadConfiguredLanguageAsync(string name, LspServerSpec? spec, IReadOnlySet<string> extensions,
-		CancellationToken ct)
+		CancellationToken ct, Func<LspServerSpec, string, LspServerSpec>? atCheckout = null)
 	{
-		if (spec is not null && await TryStartLanguageAsync(spec, extensions, ct))
+		if (spec is not null && await TryStartLanguageAsync(spec, extensions, ct, atCheckout: atCheckout))
 			return;
 		StatusMessage?.Invoke($"No {name} semantics for this review - see the Log pane");
 		Avalonia.Threading.Dispatcher.UIThread.Post(() => Factory?.ShowPane("Log"));
@@ -2515,9 +2518,13 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	/// Starts one language server per side and hangs both on the review. False when the server
 	/// did not run, which is a thing to try another server about rather than to fail on.
 	/// </summary>
+	/// <param name="atCheckout">For a server whose command line depends on the checkout it is
+	/// started in: the command for that one.</param>
 	async Task<bool> TryStartLanguageAsync(LspServerSpec spec, IReadOnlySet<string> extensions,
-		CancellationToken ct, (LanguageOptions Options, Func<string, object?> Settings)? configuration = null)
+		CancellationToken ct, (LanguageOptions Options, Func<string, object?> Settings)? configuration = null,
+		Func<LspServerSpec, string, LspServerSpec>? atCheckout = null)
 	{
+		atCheckout ??= (unchanged, _) => unchanged;
 		var review = ct;
 		using var busy = Busy.Begin($"Starting {spec.Name}", review, out ct);
 		LspSemanticProvider? head = null;
@@ -2528,16 +2535,16 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			var options = configuration?.Options.InitializationOptions;
 			var settings = configuration?.Settings;
 			head = new LspSemanticProvider(
-				await LspConnection.StartAsync(spec, WorktreePath!, ct, options, settings),
-				WorktreePath!, spec.Name);
+				await LspConnection.StartAsync(atCheckout(spec, WorktreePath!), WorktreePath!, ct, options, settings),
+				WorktreePath!, spec.Name, spec.AnnouncesReadiness);
 			head.StateChanged += () => SemanticsChanged?.Invoke();
 			// The base side is a second server on a checkout of the base revision: a language
 			// server holds one text per file, so the two revisions cannot be one process.
 			if (await EnsureBaseWorktreeAsync(ct) is { } baseTree)
 			{
 				baseSide = new LspSemanticProvider(
-					await LspConnection.StartAsync(spec, baseTree, ct, options, settings),
-					baseTree, spec.Name + " (base)");
+					await LspConnection.StartAsync(atCheckout(spec, baseTree), baseTree, ct, options, settings),
+					baseTree, spec.Name + " (base)", spec.AnnouncesReadiness);
 			}
 			ct.ThrowIfCancellationRequested();
 			languages.Add(new LanguageProviders(extensions, head, baseSide));
