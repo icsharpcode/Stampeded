@@ -2,9 +2,9 @@
 
 **Never re-read a pull request because of a force-push.**
 
-You review a pull request. The author rebases, amends and force-pushes, and the web page can no
-longer tell you what is new since you looked. Stampeded! can: it remembers what you read, puts
-that onto the new base, and shows you only what the author changed since.
+You review a pull request. The author rebases, amends and force-pushes. GitHub can compare the two
+pushes, but it mixes the author's edits with everything the rebase brought in. Stampeded! remembers
+what you read, puts that onto the new base, and shows you what the author changed since.
 
 ![Since your last pass: three of eight files, and only the author's own edits in them](docs/tour/images/05-03-since-last-pass.png)
 

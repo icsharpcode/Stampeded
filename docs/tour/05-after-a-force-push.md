@@ -1,9 +1,9 @@
 # Tour 5: Come back after a force push
 
 You've read a pull request. Then the author rebases onto a newer `main`, amends a commit and
-force-pushes. On the web you're more or less starting over: the commits you read are gone,
-and "changes since your last review" is either unavailable or full of other people's work
-that came along with the rebase.
+force-pushes. GitHub unticks the files that changed and can compare the two pushes, but that
+comparison is full of other people's work that came along with the rebase. Finding the
+author's own edits in it is up to you.
 
 This tour needs a push, so you can't follow it in the shared demo repository. Fork it and run
 its `stage.ps1` if you want to try it yourself.

@@ -465,8 +465,8 @@ symbols), `overlay` (relPath -> text), `tokenTypes` (the server's semantic-token
 - **`Open(relPath)`** (`:106`) is the gate on everything: servers answer about what they were told,
   not about what is on disk. First use reads the overlay or the file, builds a `TextIndex`, logs
   `opened <path> (<languageId>, <n> line(s))`, and sends `textDocument/didOpen`. `LanguageIdOf`
-  (`:143`) maps `.py`/`.pyi` to `python`, `.cs` to `csharp`, plus `.ts`, `.js`, `.go`, `.rs`, else
-  `plaintext`.
+  (`:143`) maps `.py`/`.pyi` to `python`, `.cs` to `csharp`, `.c` to `c`, the other C and C++
+  extensions to `cpp`, plus `.ts`, `.js`, `.go`, `.rs`, else `plaintext`.
 - **Overlay** (`:153`): `SetTextOverlay` replaces the map and re-sends every already-open document;
   `Resend` swaps the whole text (`didChange` with a single full `contentChanges` entry, version
   hard-coded to 2), rebuilds the `TextIndex` and **invalidates `symbolsByPath`**. Incremental sync
@@ -529,8 +529,22 @@ Roslyn classification name, where `null` means "no colour of ours").
 
 ## LanguageServers
 
-`ExtensionsByLanguage` (`:17`) currently holds only `python: {.py, .pyi}`. It decides whether a
-review pays for a server at all (`ReviewWorkspace.LoadOtherLanguagesAsync`, `:2072`).
+`ExtensionsByLanguage` holds the languages a server is started for: `python` (`.py`, `.pyi`) and
+`cpp` (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hh`, `.hpp`, `.hxx`). It decides whether a review pays
+for a server at all: only a language with changed files gets one
+(`ReviewWorkspace.LoadOtherLanguagesAsync`). Each gets two processes, one on the head worktree and
+one on a checkout of the base (`TryStartLanguageAsync`).
+
+### C and C++ - `Cpp(repoPath)`
+
+`STAMPEDED_CPP_LSP` if it is set, otherwise `clangd` on PATH with `--background-index`. Nothing is
+installed when neither is there: the review says so in a status message and opens the Log pane.
+
+`clangd` needs the compiler flags of each file. `CompileCommandsDir` looks for a
+`compile_commands.json` in the reader's own clone, not in the review's worktree, because it is a
+build output and not committed: the repository root, `build`, `out/build`, then `cmake-build-*`.
+The first one found is passed as `--compile-commands-dir`; without one, `clangd` falls back to its
+default flags, and the log says so.
 
 ### Python lookup order - `Python()` (`:27`)
 
