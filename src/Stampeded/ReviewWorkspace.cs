@@ -161,44 +161,22 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 	}
 
 	/// <summary>
-	/// The decompiler test cases this change touches, by the name their fixtures are built
-	/// under - which is also the name of the test method that runs each one. Empty for a
-	/// repository without that layout.
-	/// </summary>
-	public IReadOnlyList<string> AffectedFixtureNames
-		=> [.. FixtureAssemblies.AffectedFixtures(Files.Select(f => f.Path))
-			.Select(fixture => fixture.Name)
-			.Distinct(StringComparer.Ordinal)];
-
-	/// <summary>
 	/// The tests worth running for this change, as names a test filter can match.
 	///
-	/// Two ways of arriving at them, and the first is not a guess. A changed decompiler test
-	/// case is answered by name: the suite compiles the file and runs a test called after it,
-	/// so the file says which test covers it. Nothing refers to what such a file declares, and
-	/// tracing references from it only ever finds the file itself - which produced the right
-	/// answer by coincidence of naming rather than because anything asked.
-	///
-	/// Everything else is traced: the members the change touches, and the test files that
-	/// reference them. That is an inference and stays capped, because a change to a type
-	/// everything uses would otherwise name every test there is.
+	/// They are traced: the members the change touches, and the test files that reference
+	/// them. That is an inference and stays capped, because a change to a type everything
+	/// uses would otherwise name every test there is.
 	/// </summary>
 	public async Task<IReadOnlyList<string>> SuggestImpactedTestClassesAsync()
 	{
-		var fixtures = AffectedFixtureNames;
 		if (Semantics is not { State: SemanticState.Ready or SemanticState.SyntaxOnly } sem)
 		{
-			CliLog.Write("impacted", $"{fixtures.Count} test case(s) named directly; semantics not loaded, "
-				+ "so nothing was traced");
-			return fixtures;
+			CliLog.Write("impacted", "semantics not loaded, so nothing was traced");
+			return [];
 		}
 		var classes = new HashSet<string>(StringComparer.Ordinal);
 		int traced = 0, unresolved = 0;
-		// The fixture sources are already answered, so the tracing budget goes to the rest of
-		// the change - which on a decompiler branch is the part nothing names for you.
-		foreach (var entry in ChangeMap
-			.Where(e => !e.OldSide && !FixtureAssemblies.IsFixtureSource(e.RelPath))
-			.Take(30))
+		foreach (var entry in ChangeMap.Where(e => !e.OldSide).Take(30))
 		{
 			// The change map's line is wherever the edit landed inside the member, so the
 			// member has to come from the enclosing scope; the token at that line is a local
@@ -219,12 +197,11 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			if (classes.Count >= 8)
 				break;
 		}
-		// Which of the ways this can come up empty actually happened, and which half of the
-		// answer each name came from: no member resolved, or members resolved but nothing under
-		// test refers to them.
-		var suggested = fixtures.Concat(classes).Distinct(StringComparer.Ordinal).ToList();
-		CliLog.Write("impacted", $"{fixtures.Count} test case(s) named directly; {traced} member(s) traced of "
-			+ $"{ChangeMap.Count(e => !e.OldSide && !FixtureAssemblies.IsFixtureSource(e.RelPath))} changed"
+		// Which of the ways this can come up empty actually happened: no member resolved, or
+		// members resolved but nothing under test refers to them.
+		var suggested = classes.ToList();
+		CliLog.Write("impacted", $"{traced} member(s) traced of "
+			+ $"{ChangeMap.Count(e => !e.OldSide)} changed"
 			+ (unresolved > 0 ? $" ({unresolved} unresolved)" : "")
 			+ $" -> {suggested.Count} test(s)"
 			+ (suggested.Count > 0 ? ": " + string.Join(", ", suggested) : ""));
@@ -1755,76 +1732,6 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		{
 			CliLog.WriteException("vscode", "could not link .vscode", ex);
 		}
-	}
-
-	/// <summary>True for repos with ILSpy's decompiler test-case layout; gates the
-	/// fixtures-in-ILSpy action.</summary>
-	public bool HasDecompilerTestCases
-		=> Directory.Exists(Path.Combine(RepoPath, "ICSharpCode.Decompiler.Tests", "TestCases"));
-
-	/// <summary>ILSpy-specific: opens the compiled fixture assemblies of every test case
-	/// this change touches in the ILSpy UI built from the review head, so the reviewer can
-	/// inspect the new decompilation interactively. Fixture assemblies are compiled next
-	/// to their sources by the decompiler test suite, so a test run must have happened in
-	/// the head worktree first.</summary>
-	public async Task OpenAffectedFixturesInILSpyAsync()
-	{
-		if (WorktreePath is not { } root)
-		{
-			StatusMessage?.Invoke("No head worktree yet - open a review first.");
-			return;
-		}
-		var fixtures = FixtureAssemblies.AffectedFixtures(Files.Select(f => f.Path));
-		var assemblies = new List<string>();
-		foreach (var (relDir, name) in fixtures)
-		{
-			string dir = Path.Combine(root, relDir);
-			if (!Directory.Exists(dir))
-				continue;
-			assemblies.AddRange(Directory.EnumerateFiles(dir)
-				.Where(f => FixtureAssemblies.IsAssemblyOf(name, Path.GetFileName(f)))
-				.Order());
-		}
-		if (fixtures.Count == 0)
-		{
-			StatusMessage?.Invoke("This change touches no decompiler test cases.");
-			return;
-		}
-		if (assemblies.Count == 0)
-		{
-			StatusMessage?.Invoke(
-				"No compiled fixture assemblies found - run the decompiler tests first; they compile fixtures next to their sources.");
-			return;
-		}
-		string apphost = Path.Combine(root, "ILSpy", "bin", "Debug", "net10.0",
-			OperatingSystem.IsWindows() ? "ILSpy.exe" : "ILSpy");
-		if (!File.Exists(apphost))
-		{
-			StatusMessage?.Invoke("Building ILSpy from the review head (first time only)...");
-			try
-			{
-				// Pruning stays off, matching ILSpy's restore.ps1: its core libraries
-				// restore in locked mode and fail against a pruned package graph.
-				await ExternalTool.RunAsync("dotnet",
-					["build", "ILSpy/ILSpy.csproj", "-p:RestoreEnablePackagePruning=false"],
-					root, env: new Dictionary<string, string> { ["OPENSSL_ENABLE_SHA1_SIGNATURES"] = "1" });
-			}
-			catch (ToolFailedException ex)
-			{
-				StatusMessage?.Invoke($"ILSpy build failed: {ExternalTool.Explain(ex)}");
-				return;
-			}
-		}
-		var psi = new System.Diagnostics.ProcessStartInfo(apphost) {
-			WorkingDirectory = root,
-			UseShellExecute = false,
-		};
-		psi.Environment["OPENSSL_ENABLE_SHA1_SIGNATURES"] = "1";
-		foreach (var assembly in assemblies)
-			psi.ArgumentList.Add(assembly);
-		System.Diagnostics.Process.Start(psi);
-		StatusMessage?.Invoke(
-			$"Opened {assemblies.Count} assembly(ies) of {fixtures.Count} affected fixture(s) in the head-built ILSpy.");
 	}
 
 	/// <summary>The start page document; owns the preparation overlay state. One instance

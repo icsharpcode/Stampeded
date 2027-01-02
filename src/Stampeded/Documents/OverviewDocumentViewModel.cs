@@ -126,9 +126,6 @@ public sealed partial class OverviewState : ObservableObject
 
 	[ObservableProperty]
 	string toolStatus = "";
-
-	[ObservableProperty]
-	bool hasFixtureTools;
 }
 
 /// <summary>
@@ -172,7 +169,6 @@ public class OverviewDocumentViewModel : Document
 		workspace.TestResultsChanged += () => Dispatcher.UIThread.Post(RebuildTests);
 		workspace.StatusMessage += message => Dispatcher.UIThread.Post(() => State.ToolStatus = message);
 		workspace.Scopes.Changed += () => Dispatcher.UIThread.Post(RebuildCommitScope);
-		State.HasFixtureTools = workspace.HasDecompilerTestCases;
 		RebuildAll();
 	}
 
@@ -186,7 +182,6 @@ public class OverviewDocumentViewModel : Document
 		workspace.RequestChecksRefresh();
 	}
 
-	public void OpenFixturesInIlspy() => workspace.OpenAffectedFixturesInILSpyAsync().HandleExceptions();
 
 	void RebuildAll()
 	{

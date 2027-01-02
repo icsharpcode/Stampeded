@@ -593,7 +593,7 @@ deleted on pickup. The capture is of the newest visible window, so a modal dialo
 | `pane:<id>` | `Factory.ShowPane(id)` |
 | `overview`, `since-last-pass`, `commit-scope`, `commit-next`, `commit-exit` | scope commands |
 | `sbs` | toggles `DiffLayoutPreference` |
-| `comment`, `callgraph`, `vscode`, `ilspy-fixtures`, `impacted` | the corresponding commands |
+| `comment`, `callgraph`, `vscode`, `impacted` | the corresponding commands |
 | `highlight:<line>:<col>` | `HighlightAtCommand` |
 | `expand:<tree-name>:<row>` | sets `IsExpanded` on the flattened tree's row |
 | `check:<toggle-name>`, `changed-only` | toggles a named `ToggleButton` |

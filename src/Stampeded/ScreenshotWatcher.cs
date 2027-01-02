@@ -246,8 +246,6 @@ static class ScreenshotWatcher
 					App.Workspace?.SetDiffLayoutAsync(!DiffLayoutPreference.SideBySide).HandleExceptions();
 				if (lines.Contains("vscode"))
 					App.Workspace?.OpenInVsCodeAsync(oldSide: false).HandleExceptions();
-				if (lines.Contains("ilspy-fixtures"))
-					App.Workspace?.OpenAffectedFixturesInILSpyAsync().HandleExceptions();
 				foreach (var pane in lines.Where(l => l.StartsWith("pane:", StringComparison.Ordinal)))
 					App.Workspace?.Factory?.ShowPane(pane["pane:".Length..].Trim());
 				// check:<control-name> - checks a named toggle/radio, so mode-dependent UI

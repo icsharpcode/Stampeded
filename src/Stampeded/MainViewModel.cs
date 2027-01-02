@@ -118,9 +118,6 @@ public partial class MainViewModel : ObservableObject
 	string passFromCommitTip = "";
 
 	[ObservableProperty]
-	bool hasDecompilerTestCases;
-
-	[ObservableProperty]
 	Documents.StartDocumentViewModel? startPage;
 
 	/// <summary>Scale of the whole window's content, as it was left last time. Steps are
@@ -213,7 +210,6 @@ public partial class MainViewModel : ObservableObject
 		UpdatePassBaselines(workspace);
 		CommitScopeTip = workspace?.Scopes.CommitScopeTip ?? "";
 		SinceLastPassTip = workspace?.Scopes.SinceLastPassTip ?? "";
-		HasDecompilerTestCases = workspace?.HasDecompilerTestCases ?? false;
 		ScopePalette.Set(workspace);
 	}
 
