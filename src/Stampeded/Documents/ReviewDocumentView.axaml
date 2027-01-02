@@ -11,7 +11,7 @@
               ToolTip.Tip="{Binding HostName, StringFormat='Refresh - re-read the posted comments from {0}'}">
         <Image Source="{x:Static app:Images.Refresh}" />
       </Button>
-      <TextBlock Opacity="0.8" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding State.Status}" />
+      <SelectableTextBlock Opacity="0.8" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding State.Status}" />
     </DockPanel>
 
     <TextBlock Grid.Row="1" Opacity="0.7" TextWrapping="Wrap" IsVisible="{Binding State.IsEmpty}"

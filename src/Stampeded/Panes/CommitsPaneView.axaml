@@ -13,9 +13,9 @@
   <DockPanel>
     <!-- Only there while it has something to say that the content does not: why there is
          none, or what went wrong. -->
-    <TextBlock DockPanel.Dock="Top" Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
-               Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
-               IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <SelectableTextBlock DockPanel.Dock="Top" Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
+                         Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
+                         IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <!-- The message takes a share of the pane rather than a fixed height, so a long body
          never leaves the lists with two visible rows; the splitter settles the rest. -->
     <Grid RowDefinitions="3*,4,2*">

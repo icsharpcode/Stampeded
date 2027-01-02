@@ -14,7 +14,7 @@
       </ListBox.ItemTemplate>
     </ListBox>
     <!-- In the list, where the rows would be: it says why there are none. -->
-    <TextBlock Margin="8,6" Opacity="0.7" TextWrapping="Wrap" IsHitTestVisible="False"
-               Text="{Binding State.Status}" IsVisible="{Binding !Items.Count}" />
+    <SelectableTextBlock Margin="8,6" Opacity="0.7" TextWrapping="Wrap"
+                         Text="{Binding State.Status}" IsVisible="{Binding !Items.Count}" />
   </Panel>
 </UserControl>

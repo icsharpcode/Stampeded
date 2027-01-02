@@ -19,8 +19,8 @@
       <ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding State.SelectedProject}"
                 HorizontalAlignment="Stretch" />
     </DockPanel>
-    <TextBlock Grid.Row="1" Margin="6,2" Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}"
-               IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <SelectableTextBlock Grid.Row="1" Margin="6,2" Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}"
+                         IsVisible="{Binding State.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <TextBox Grid.Row="2" x:Name="OutputBox" Text="{Binding State.Output}" IsReadOnly="True"
              AcceptsReturn="True" FontFamily="monospace" FontSize="11" TextWrapping="Wrap" />
   </Grid>

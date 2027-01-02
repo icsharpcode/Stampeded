@@ -130,8 +130,8 @@
            to three lines takes them off the list, which is the thing worth looking at. It is
            also the only line: what just happened and who is merging read as one statement,
            and a second line under the list said "empty" twice. -->
-      <TextBlock Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
-                 Text="{Binding State.Line}" ToolTip.Tip="{Binding State.Line}" />
+      <SelectableTextBlock Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
+                           Text="{Binding State.Line}" ToolTip.Tip="{Binding State.Line}" />
     </DockPanel>
     <!-- Rows fit the width rather than scrolling sideways: a horizontal scrollbar in a pane
          this short costs a row, and the note at the end of a row is the part that can be cut. -->

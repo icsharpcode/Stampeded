@@ -31,7 +31,7 @@
     <DockPanel Grid.Row="1" Margin="6,2">
       <TextBlock DockPanel.Dock="Left" FontFamily="monospace" Foreground="#3794FF" Margin="0,0,6,0"
                  Text="{Binding State.Spinner}" IsVisible="{Binding State.Running}" />
-      <TextBlock Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}" />
+      <SelectableTextBlock Opacity="0.7" TextWrapping="Wrap" Text="{Binding State.Status}" />
     </DockPanel>
     <ListBox Grid.Row="2" x:Name="FailureList" ItemsSource="{Binding Failures}" DoubleTapped="OnDoubleTapped"
              FontFamily="monospace" FontSize="12">
