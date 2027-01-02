@@ -11,7 +11,7 @@
       <Setter Property="FontFamily" Value="monospace" />
       <Setter Property="Opacity" Value="0.9" />
     </Style>
-    <Style Selector="TextBlock.statusline">
+    <Style Selector=":is(TextBlock).statusline">
       <Setter Property="FontSize" Value="13" />
     </Style>
     <Style Selector="TextBlock.mono">
@@ -60,18 +60,18 @@
         <TextBlock Classes="statusline" FontWeight="SemiBold"
                    TextTrimming="CharacterEllipsis" Text="{Binding State.CommitScopeLine}" />
       </Border>
-      <TextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
-                 Text="{Binding State.LocalHeadLine}"
-                 IsVisible="{Binding State.LocalHeadLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <TextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
-                 Text="{Binding State.OfflineLine}"
-                 IsVisible="{Binding State.OfflineLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <TextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
-                 Text="{Binding State.WorkingTreeLine}"
-                 IsVisible="{Binding State.WorkingTreeLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <TextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
-                 Text="{Binding State.ToolStatus}"
-                 IsVisible="{Binding State.ToolStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Text="{Binding State.LocalHeadLine}"
+                           IsVisible="{Binding State.LocalHeadLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Text="{Binding State.OfflineLine}"
+                           IsVisible="{Binding State.OfflineLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Text="{Binding State.WorkingTreeLine}"
+                           IsVisible="{Binding State.WorkingTreeLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <SelectableTextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Text="{Binding State.ToolStatus}"
+                           IsVisible="{Binding State.ToolStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Classes="statusline" Opacity="0.95" Margin="0,6,0,0" TextWrapping="Wrap"
                  Text="{Binding State.Estimate}"
                  IsVisible="{Binding State.Estimate, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

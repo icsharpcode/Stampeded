@@ -127,13 +127,12 @@
         </StackPanel>
       </Button>
       <!-- One line, however long the message: this pane is often short, and a status that wraps
-           to three lines takes them off the list, which is the thing worth looking at. -->
-      <TextBlock Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
-                 Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}" />
+           to three lines takes them off the list, which is the thing worth looking at. It is
+           also the only line: what just happened and who is merging read as one statement,
+           and a second line under the list said "empty" twice. -->
+      <SelectableTextBlock Margin="6,4" Opacity="0.7" TextTrimming="CharacterEllipsis"
+                           Text="{Binding State.Line}" ToolTip.Tip="{Binding State.Line}" />
     </DockPanel>
-    <TextBlock DockPanel.Dock="Bottom" Margin="6,4" Opacity="0.7"
-               TextTrimming="CharacterEllipsis" Text="{Binding State.Holder}"
-               ToolTip.Tip="{Binding State.Holder}" />
     <!-- Rows fit the width rather than scrolling sideways: a horizontal scrollbar in a pane
          this short costs a row, and the note at the end of a row is the part that can be cut. -->
     <ListBox x:Name="QueueList" ItemsSource="{Binding Items}" DoubleTapped="OnRowDoubleTapped"

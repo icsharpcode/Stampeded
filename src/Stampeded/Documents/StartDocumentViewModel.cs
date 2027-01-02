@@ -1218,12 +1218,14 @@ public class StartDocumentViewModel : Document
 			}
 			mergeByBranchSha.Remove(deletion.Sha);
 			await ReloadRefsAsync();
-			State.Status = $"Deleted {branch}, which was {row.MergeText}"
+			// The command comes before the paths: the line shows two rows, and a long path would
+			// push whatever follows it out of sight.
+			State.Status = $"Deleted {branch} (restore with: git branch {branch} {deletion.Sha[..9]}), which was {row.MergeText}"
 				+ (deletion.RemovedWorktree is { } path ? $", and its worktree {path}" : "")
 				+ (deletion.KeptWorktree is { } kept && deletion.DetachedCommit is { } commit
 					? $", and kept its worktree {kept} at detached commit {commit[..9]}"
 					: "")
-				+ $" (restore with: git branch {branch} {deletion.Sha[..9]}).";
+				+ ".";
 		}
 	}
 

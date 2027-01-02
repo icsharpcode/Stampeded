@@ -102,7 +102,7 @@ public partial class ChangeMapPaneViewModel : Tool
 		Root = root;
 		State.Status = map.Count == 0
 			? "No changed members mapped (semantics still loading, or non-C# changes only)."
-			: $"{map.Count} changed member(s): green added, blue modified, red removed. Click to jump.";
+			: "";
 	}
 
 	void Open(MapNode node)

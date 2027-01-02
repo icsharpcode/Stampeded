@@ -18,7 +18,8 @@ namespace Stampeded.Panes;
 /// since the flattened tree has one label style for every row.
 /// </summary>
 public sealed class StructureNode(
-	Avalonia.Media.IImage? icon, IBrush foreground, string title, string relPath, int blobLine, bool oldSide)
+	Avalonia.Media.IImage? icon, IBrush foreground, string title, string relPath, int blobLine, bool oldSide,
+	string? change = null)
 	: SharpTreeNode
 {
 	public string RelPath { get; } = relPath;
@@ -28,7 +29,9 @@ public sealed class StructureNode(
 	public override object Text => title;
 	public override object? Icon => icon;
 	public override object Foreground => foreground;
-	public override object ToolTip => $"{RelPath}:{BlobLine}";
+
+	/// <summary>Says what the tint means on the row that carries it.</summary>
+	public override object ToolTip => (change is null ? "" : change + "\n") + $"{RelPath}:{BlobLine}";
 
 	public Action<StructureNode>? Activated { get; init; }
 
@@ -87,6 +90,7 @@ public partial class StructurePaneViewModel : Tool
 			return;
 		currentPath = vm.File.Path;
 		Root = null;
+		State.Status = "";
 		bool oldSide = vm.File.Kind == Core.Diff.FileChangeKind.Deleted;
 		string relPath = oldSide ? vm.File.OldPath : vm.File.Path;
 		// Whatever serves this language, which for most files is nothing: a repository is
@@ -122,7 +126,6 @@ public partial class StructurePaneViewModel : Tool
 		foreach (var node in outline)
 			root.Children.Add(Convert(node, relPath, oldSide, changedSideLines));
 		Root = root;
-		State.Status = $"{Path.GetFileName(vm.File.Path)}: green fully added, blue touched by the change. Double-click to jump.";
 	}
 
 	StructureNode Convert(OutlineNode node, string relPath, bool oldSide, SortedSet<int> changed)
@@ -136,7 +139,8 @@ public partial class StructurePaneViewModel : Tool
 		var result = new StructureNode(
 			Images.ForOutlineKind(node.Kind),
 			changedInRange == 0 && isType ? Brushes.Gray : brush,
-			node.Title, relPath, node.StartLine, oldSide) {
+			node.Title, relPath, node.StartLine, oldSide,
+			changedInRange == 0 ? null : oldSide ? "Removed" : changedInRange >= range ? "Added" : "Modified") {
 			Activated = Open,
 			IsExpanded = true,
 		};
