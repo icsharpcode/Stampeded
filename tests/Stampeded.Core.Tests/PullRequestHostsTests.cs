@@ -60,6 +60,33 @@ public class PullRequestHostsTests
 		Assert.That(host, Is.Null);
 	}
 
+	[TestCase("https://github.com/icsharpcode/ILSpy.git", "GitHub")]
+	[TestCase("https://dev.azure.com/org/project/_git/repo", "Azure DevOps")]
+	[TestCase("ssh://git@git.example.com:7999/PRJ/widgets.git", "Bitbucket Data Center")]
+	[TestCase("https://gitlab.example.com/group/repo.git", null)]
+	[TestCase(null, null)]
+	public async Task TheNameAloneIsTheNameOfTheHostThatAnswers(string? origin, string? expected)
+	{
+		string repo = await NewRepoAsync(origin);
+
+		string? name = await PullRequestHosts.NameForAsync(repo);
+
+		Assert.Multiple(async () => {
+			Assert.That(name, Is.EqualTo(expected));
+			Assert.That((await PullRequestHosts.TryForAsync(repo))?.Name, Is.EqualTo(expected));
+		});
+	}
+
+	[Test]
+	public async Task TheNameFollowsTheDefaultRemote()
+	{
+		string repo = await NewRepoAsync("https://github.com/icsharpcode/ILSpy.git");
+		await ExternalTool.RunAsync("git", ["remote", "add", "work", "https://dev.azure.com/org/project/_git/repo"], repo);
+		await ExternalTool.RunAsync("git", ["config", "checkout.defaultRemote", "work"], repo);
+
+		Assert.That(await PullRequestHosts.NameForAsync(repo), Is.EqualTo("Azure DevOps"));
+	}
+
 	[Test]
 	public async Task ReturnsNullWhenOriginIsMissing()
 	{

@@ -352,16 +352,16 @@ public partial class StartDocumentView : UserControl
 
 	void OnRecentDoubleTapped(object? sender, TappedEventArgs e)
 	{
-		if (Vm is { } vm && RecentList.SelectedItem is string path)
-			vm.OpenRecent(path);
+		if (Vm is { } vm && RecentList.SelectedItem is RecentRow row)
+			vm.OpenRecent(row.Path);
 	}
 
-	/// <summary>The menu's one item acts on the selected row, so with none selected - a
-	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
 	/// <summary>A branch nobody opened a pull request for has none to rebase.</summary>
 	void OnBranchMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 		=> RebasePrItem.IsVisible = BranchList.SelectedItem is BranchRow { PrNumber: not null };
 
+	/// <summary>The menu's one item acts on the selected row, so with none selected - a
+	/// right-click on the empty space under the rows - there is nothing to offer.</summary>
 	void OnRecentMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 		=> e.Cancel = RecentList.SelectedItem is null;
 
@@ -369,7 +369,7 @@ public partial class StartDocumentView : UserControl
 
 	async Task ConfirmRemoveRecentAsync()
 	{
-		if (Vm is not { } vm || RecentList.SelectedItem is not string path)
+		if (Vm is not { } vm || RecentList.SelectedItem is not RecentRow { Path: var path })
 			return;
 		if (TopLevel.GetTopLevel(this) is not Window owner)
 			return;

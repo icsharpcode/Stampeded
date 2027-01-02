@@ -19,6 +19,10 @@
 using Avalonia.Media;
 using Avalonia.Svg.Skia;
 
+using Stampeded.Core.AzureDevOps;
+using Stampeded.Core.Bitbucket;
+using Stampeded.Core.GitHub;
+
 namespace Stampeded;
 
 /// <summary>
@@ -90,6 +94,9 @@ public static class Images
 	public static readonly IImage Next = LoadSvg(nameof(Next));
 	public static readonly IImage VisualStudioCode = LoadSvg(nameof(VisualStudioCode));
 	public static readonly IImage GitHub = LoadSvg(nameof(GitHub));
+	public static readonly IImage AzureDevOps = LoadSvg(nameof(AzureDevOps));
+	public static readonly IImage Bitbucket = LoadSvg(nameof(Bitbucket));
+	public static readonly IImage Repository = LoadSvg("Git");
 	public static readonly IImage Checkmark = LoadSvg(nameof(Checkmark));
 	public static readonly IImage Refresh = LoadSvg(nameof(Refresh));
 	public static readonly IImage Close = LoadSvg(nameof(Close));
@@ -198,6 +205,14 @@ public static class Images
 		".bin" or ".dat" or ".pdb" or ".zip" or ".nupkg" => FileBinary,
 		".il" => ViewCode,
 		_ => Document,
+	};
+
+	/// <summary>The mark of a pull-request host, by the name it gives itself.</summary>
+	public static IImage? ForHost(string? hostName) => hostName switch {
+		GitHubService.HostName => GitHub,
+		AzureDevOpsService.HostName => AzureDevOps,
+		BitbucketService.HostName => Bitbucket,
+		_ => null,
 	};
 
 	/// <summary>Icon for a DocumentOutline node kind (lowercase syntax kinds).</summary>
