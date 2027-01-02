@@ -9,9 +9,6 @@
         Title="{Binding WindowTitle}"
         Icon="/Assets/Stampeded.ico"
         Width="1200" Height="800">
-  <Window.DataTemplates>
-    <local:ViewLocator />
-  </Window.DataTemplates>
   <!-- The menu bar is this app's index of what can be done, so it holds every command a
        reviewer has - including the ones whose fast path is a pane button or a context menu.
        The order is the order of the work: pick the change and decide about it, walk it,

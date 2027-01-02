@@ -1,3 +1,4 @@
+using Dock.Avalonia.Controls;
 using Dock.Model.Controls;
 using Dock.Model.Core;
 using Dock.Model.Mvvm;
@@ -49,6 +50,9 @@ public class StampededDockFactory : Factory
 
 	public StampededDockFactory(ReviewWorkspace workspace)
 	{
+		// What a pane dragged out of the window is put into. Without it the pane leaves its strip
+		// for a window that is never made, and counts as shown.
+		DefaultHostWindowLocator = () => new HostWindow();
 		Documents.VisibleDockables = CreateList<IDockable>();
 		panes = new Tool[] {
 			new ExplorerPaneViewModel(workspace) { Id = "Explorer", Title = "Explorer" },
@@ -215,6 +219,14 @@ public class StampededDockFactory : Factory
 			Pinned = [.. panes.Where(p => IsPinned(p.Value)).Select(p => p.Key)],
 			Hidden = [.. panes.Where(p => !IsShown(p.Value)).Select(p => p.Key)],
 		}.ToJson());
+	}
+
+	/// <summary>Closes the floating windows. Their panes are this workspace's, and the next
+	/// one's layout has panes of its own.</summary>
+	public void CloseWindows()
+	{
+		foreach (var window in (root?.Windows ?? []).ToList())
+			RemoveWindow(window);
 	}
 
 	PaneLayoutNode? Describe(IDockable dockable)
