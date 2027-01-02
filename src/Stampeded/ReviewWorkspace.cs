@@ -1629,6 +1629,7 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 			return;
 		shutdown = true;
 		Factory?.Save();
+		Factory?.CloseWindows();
 		CliLog.Write("app", cleanupWorktrees
 			? "stopping workspace and cleaning review worktrees"
 			: "stopping workspace");
