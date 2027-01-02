@@ -38,92 +38,27 @@
   <!-- One scroll region for the whole page: every list below grows to its full height and
        the page scrolls past it. A list that scrolls inside a page that also scrolls puts two
        bars side by side and hides rows behind whichever one the wheel does not move. -->
-  <!-- The title and its commands stay put: docked above the scroll region rather than at the
-       top of it, so opening a section below or scrolling down never moves them. -->
+  <!-- The title stays put: docked above the scroll region rather than at the top of it. The
+       review's commands are on the Explorer's toolbar, next to this page, and not here again. -->
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="8,8,8,0">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-        <!-- Tip on a transparent wrapper, not on the button: a disabled control answers no hit
-             test in Avalonia, so a tip on one is a tip nobody can read - and a greyed scope
-             button is asked about more often than a live one. -->
-        <Border Background="Transparent" IsVisible="{Binding !State.InScope}"
-                ToolTip.ShowOnDisabled="True" ToolTip.Tip="{Binding State.CommitScopeTip}">
-          <Button Classes="tool" Click="OnEnterCommitScope"
-                  IsEnabled="{Binding State.CanEnterCommitScope}">
-            <Image Source="{x:Static app:Images.Commit}" />
-          </Button>
-        </Border>
-        <Border Background="Transparent" IsVisible="{Binding !State.InScope}"
-                ToolTip.ShowOnDisabled="True" ToolTip.Tip="{Binding State.SinceLastPassTip}">
-          <Button Classes="tool" Click="OnSinceLastPass"
-                  IsEnabled="{Binding State.CanEnterSinceLastPass}">
-            <Image Source="{x:Static app:Images.History}" />
-          </Button>
-        </Border>
-        <Button Classes="tool" Padding="1,0" Click="OnPassBaselineDropdown"
-                IsVisible="{Binding !State.InScope}" ToolTip.Tip="Choose what your last pass was">
-          <TextBlock Text="&#x25BE;" FontSize="10" VerticalAlignment="Center" />
-        </Button>
-        <Border Classes="toolsep" />
-        <Button Classes="tool" Click="OnOpenVsCode"
-                ToolTip.Tip="Open the head worktree in VS Code for building and debugging this revision">
-          <Image Source="{x:Static app:Images.VisualStudioCode}" />
-        </Button>
-        <Button Classes="tool" Click="OnOpenFixtures" IsVisible="{Binding State.HasFixtureTools}"
-                ToolTip.Tip="Fixtures in ILSpy - open the compiled test-case assemblies this change affects in the ILSpy built from the review head (run the decompiler tests first)">
-          <Image Source="{x:Static app:Images.Assembly}" />
-        </Button>
-        <Button Classes="tool" Click="OnOpenPr"
-                ToolTip.Tip="Open this PR in the browser">
-          <Image Source="{x:Static app:Images.GitHub}" />
-        </Button>
-        <Border Classes="toolsep" />
-        <Button Classes="tool" Click="OnReloadReview"
-                ToolTip.Tip="Reload - read the review again at the head it has now, picking up commits pushed since it was opened  ( F5 )">
-          <Image Source="{x:Static app:Images.Refresh}" />
-        </Button>
-        <Button Classes="tool" Click="OnCloseReview"
-                ToolTip.Tip="Close review - close its documents and return to the start page">
-          <Image Source="{x:Static app:Images.Close}" />
-        </Button>
-      </StackPanel>
+      <Button DockPanel.Dock="Right" Classes="tool" Margin="6,0,0,0" Click="OnOpenFixtures"
+              IsVisible="{Binding State.HasFixtureTools}"
+              ToolTip.Tip="Fixtures in ILSpy - open the compiled test-case assemblies this change affects in the ILSpy built from the review head (run the decompiler tests first)">
+        <Image Source="{x:Static app:Images.Assembly}" />
+      </Button>
       <TextBlock FontWeight="SemiBold" FontSize="17" Text="{Binding State.Title}"
                  TextTrimming="CharacterEllipsis" />
     </DockPanel>
     <ScrollViewer Padding="8,4,8,8">
       <StackPanel>
       <!-- The scope takes over the top of the page while it is on: it is what everything
-           below refers to. Stepping belongs to the per-commit scope alone; leaving is the
-           same for both. -->
+           below refers to. -->
       <Border Margin="0,6,0,0" Padding="8,4" CornerRadius="3" BorderThickness="1"
               Background="{x:Static app:ScopePalette.Tint}" BorderBrush="{x:Static app:ScopePalette.Accent}"
               IsVisible="{Binding State.InScope}">
-        <DockPanel>
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-            <Button Classes="tool" Click="OnFirstCommit" IsVisible="{Binding State.InCommitScope}"
-                    ToolTip.Tip="First commit">
-              <TextBlock Text="|&lt;" FontFamily="monospace" />
-            </Button>
-            <Button Classes="tool" Click="OnPreviousCommit" IsVisible="{Binding State.InCommitScope}"
-                    ToolTip.Tip="Previous commit  ( Ctrl+[ )">
-              <Image Source="{x:Static app:Images.Previous}" />
-            </Button>
-            <Button Classes="tool" Click="OnNextCommit" IsVisible="{Binding State.InCommitScope}"
-                    ToolTip.Tip="Next commit  ( Ctrl+] )">
-              <Image Source="{x:Static app:Images.Next}" />
-            </Button>
-            <Button Classes="tool" Click="OnLastCommit" IsVisible="{Binding State.InCommitScope}"
-                    ToolTip.Tip="Last commit">
-              <TextBlock Text="&gt;|" FontFamily="monospace" />
-            </Button>
-            <Button Classes="tool" Click="OnExitCommitScope"
-                    ToolTip.Tip="Whole change - stop reading a part of it and read it as one diff">
-              <Image Source="{x:Static app:Images.Diff}" />
-            </Button>
-          </StackPanel>
-          <TextBlock Classes="statusline" FontWeight="SemiBold" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis" Text="{Binding State.CommitScopeLine}" />
-        </DockPanel>
+        <TextBlock Classes="statusline" FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis" Text="{Binding State.CommitScopeLine}" />
       </Border>
       <TextBlock Classes="statusline" Foreground="#D29922" Margin="0,4,0,0" TextWrapping="Wrap"
                  Text="{Binding State.LocalHeadLine}"

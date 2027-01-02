@@ -106,7 +106,6 @@ public void ShowPane(string id)
 
 `ShowPane` re-adds the pane to its **home** dock when it is nowhere in the layout (`FindDockable`
 walks `RootDock` and every floating `Window.Layout`), then activates and focuses it.
-`workspace.Comments.Pane` is wired here so `ReviewComments.BeginComment` can activate the pane.
 
 ### Documents
 
@@ -274,7 +273,7 @@ Sections, each an `Expander` over a `ListBox` with `VerticalScrollBarVisibility=
 scroll region for the page): Description (`MarkdownScrollViewer`), Commits, Changed files
 (cost/churn), Changed members.
 
-Above them, docked and non-scrolling: title, scope toolbar, scope banner painted with `ScopePalette`,
+Above them, docked and non-scrolling: the title. Then the scope banner painted with `ScopePalette`,
 warning lines (`LocalHeadLine`, `OfflineLine`, `WorkingTreeLine`, `ToolStatus`), estimate, CI header
 + failing checks, reviewers, coverage, tests, linked issues.
 
@@ -752,7 +751,7 @@ needs nothing more.
 | **Structure** (`Structure`) | outline of the **active** diff, members tinted by how much of their range the change touches | `GetOutlineAsync(relPath, sideText)` - the *text on screen* | double-click jumps |
 | **References** (`References`) | find-references hits, `*` marking hits on changed lines; also narrates semantic load state | `ReferencesAvailable`, `SemanticsChanged` | double-click opens |
 | **Call graph** (`CallGraph`) | member -> `Incoming calls` / `Outgoing calls` buckets (lazily loaded, placeholder row holds the expander open) + per-call-site rows | `GetCallsAsync`, rooted by `CallGraphRequested` | "Only members this review changes" checkbox re-roots the tree, since children are fetched once per node |
-| **Comments** (`Comments`) | drafts + posted comments, preview capped at 220 chars (long bodies made the layout pass crawl) | `Comments.Changed` | Add Draft, Refresh, Delete Draft, Mark Resolved/Unresolved/All, Open on host, Approve / Request Changes / Comment |
+| **Comments** (`Comments`) | drafts + posted comments, preview capped at 220 chars (long bodies made the layout pass crawl) | `Comments.Changed` | Refresh, Delete Draft, Mark Resolved/Unresolved/All. Drafts are written in the diff and submitted from the review page |
 | **Checks** (`Checks`) | CI check runs sorted fail -> pending -> rest | `Host.GetChecksAsync`; publishes back via `workspace.SetChecks` | Refresh; double-click a failed run opens its failed-step log |
 | **Merge queue** (`MergeQueue`) | the shared queue: position, PR, method, who queued it, a live note column; departed entries kept below with the reason read out of the ref's history | `MergeQueueService` | Add current PR, Remove, Move up/down, Empty queue, Clear finished and failed, Clear lock, **Drive** (30 s poll - the only polling in the app); double-click a row opens its pull request on the host |
 | **Tests** (`Tests`) | failure list + live output; spinner in the pane **and in the dock tab title** | `TestService` over the head worktree | Run/Cancel, Run+Coverage (-> `SetCoverage`), Run A/B (base then head, `TestRunComparison`, opens a side-by-side output document), Impacted filter, Clear |
@@ -762,8 +761,7 @@ needs nothing more.
 | **Log** (`Log`) | the `CliLog` ring buffer, newest at the bottom, file:line references turned into links | `CliLog.Sink` - **setting it replays what was written before the pane existed** | Clear, Copy Selected, Copy All |
 | **PR list** | open PRs sorted: review-requested-from-me, unreviewed, reviewed, approved-by-me, drafts. Not in the default layout - instantiated by `StartDocumentViewModel` | `Host.ListOpenPrsAsync` + viewer login | double-click opens a review; `base..head` range box |
 
-`PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` used by both the Explorer and
-the Overview, marking the one in use with `•` and enabling only the available ones.
+`PassBaselineFlyout.ShowFor(sender)` builds the three-item `MenuFlyout` of the Explorer's toolbar, marking the one in use with `•` and enabling only the available ones.
 
 ### Copying what a row names - CopyMenu
 

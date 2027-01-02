@@ -88,31 +88,13 @@ public sealed partial class OverviewState : ObservableObject
 	[ObservableProperty]
 	bool commitsExpanded;
 
-	/// <summary>True while the change is being read one commit at a time.</summary>
-	[ObservableProperty]
-	bool inCommitScope;
-
 	[ObservableProperty]
 	string commitScopeLine = "";
-
-	[ObservableProperty]
-	bool canEnterCommitScope;
 
 	/// <summary>True while the review is narrowed at all - by a commit, or to what has
 	/// changed since the last pass.</summary>
 	[ObservableProperty]
 	bool inScope;
-
-	[ObservableProperty]
-	bool canEnterSinceLastPass;
-
-	/// <summary>What the two scope commands say of themselves - what they do, or why they
-	/// cannot here. A disabled control that explains nothing is one the reader has to guess at.</summary>
-	[ObservableProperty]
-	string commitScopeTip = "";
-
-	[ObservableProperty]
-	string sinceLastPassTip = "";
 
 	/// <summary>Set while the review was opened from a snapshot: what is exact, what is old,
 	/// and how to get the rest.</summary>
@@ -176,8 +158,6 @@ public class OverviewDocumentViewModel : Document
 		RebuildAll();
 	}
 
-	public void OpenInVsCode() => workspace.OpenInVsCodeAsync(oldSide: false).HandleExceptions();
-
 	public void RefreshChecks()
 	{
 		if (workspace.CurrentPr is null)
@@ -229,12 +209,7 @@ public class OverviewDocumentViewModel : Document
 
 	void RebuildCommitScope()
 	{
-		State.CanEnterCommitScope = workspace.Scopes.CanEnterCommit;
-		State.CommitScopeTip = workspace.Scopes.CommitScopeTip;
-		State.SinceLastPassTip = workspace.Scopes.SinceLastPassTip;
-		State.InCommitScope = workspace.Scopes.Commit is not null;
 		State.InScope = workspace.Scopes.InScope;
-		State.CanEnterSinceLastPass = workspace.Scopes.CanEnterSinceLastPass;
 		// "Commit 3 of 3 ... not committed yet" contradicts itself: the working tree is the last
 		// entry of the series and is the one entry that is not a commit.
 		string position = $"{workspace.Scopes.CommitIndex + 1} of {workspace.Scopes.Series.Count}";
@@ -245,18 +220,6 @@ public class OverviewDocumentViewModel : Document
 			: workspace.Scopes.InSinceLastPass ? workspace.Scopes.ScopeLine
 			: "";
 	}
-
-	public void EnterCommitScope() => workspace.Scopes.EnterCommitAsync().HandleExceptions();
-
-	public void EnterSinceLastPass() => workspace.Scopes.EnterSinceLastPassAsync().HandleExceptions();
-
-	public void FirstCommitScope() => workspace.Scopes.FirstCommitAsync().HandleExceptions();
-
-	public void StepCommitScope(int direction) => workspace.Scopes.StepCommitAsync(direction).HandleExceptions();
-
-	public void LastCommitScope() => workspace.Scopes.LastCommitAsync().HandleExceptions();
-
-	public void ExitCommitScope() => workspace.Scopes.ExitAsync().HandleExceptions();
 
 	/// <summary>
 	/// The issues a description points at. A "#123" in prose is only a candidate - a colour
@@ -511,12 +474,6 @@ public class OverviewDocumentViewModel : Document
 		var file = workspace.Files.FirstOrDefault(f => f.Path == row.Path);
 		if (file is not null)
 			workspace.OpenFileAsync(file, record: true).HandleExceptions();
-	}
-
-	public void OpenPrOnHost()
-	{
-		if (workspace.CurrentPr is { } pr)
-			workspace.OpenPrOnHostAsync(pr.Number).HandleExceptions();
 	}
 
 	/// <summary>The working tree as a pending entry above the commits, when the review's

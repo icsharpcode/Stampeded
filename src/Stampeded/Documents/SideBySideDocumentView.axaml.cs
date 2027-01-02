@@ -209,10 +209,7 @@ public partial class SideBySideDocumentView : UserControl, IReviewDocumentView
 			editingDraftId = null;
 		}
 		else
-		{
-			ws.Comments.BeginComment(target, activatePane: false);
-			await ws.Comments.CommitDraftAsync(body);
-		}
+			await ws.Comments.AddDraftAsync(target, body);
 		CloseCommentEditor();
 	}
 
