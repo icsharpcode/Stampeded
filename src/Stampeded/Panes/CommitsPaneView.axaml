@@ -27,7 +27,6 @@
           <ListBox.ContextMenu>
             <ContextMenu Opening="OnCommitMenuOpening">
               <MenuItem Header="Review This Commit" x:Name="ReviewCommitItem" Click="OnReviewCommit" />
-              <MenuItem Header="{Binding HostName, StringFormat='Open on {0}'}" x:Name="OpenCommitOnHostItem" Click="OnOpenCommitOnHost" />
             </ContextMenu>
           </ListBox.ContextMenu>
           <ListBox.ItemTemplate>

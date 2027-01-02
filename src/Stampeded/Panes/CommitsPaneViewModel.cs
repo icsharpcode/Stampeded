@@ -79,7 +79,6 @@ public class CommitsPaneViewModel : Tool
 	public ObservableCollection<CommitRow> Commits { get; } = [];
 	public ObservableCollection<CommitFileRow> CommitFiles { get; } = [];
 	public CommitsState State { get; } = new();
-	public string HostName => workspace.HostName;
 	public bool CanReviewCommits => workspace.Scopes.CanEnterCommit;
 
 	public CommitsPaneViewModel(ReviewWorkspace workspace)
@@ -233,11 +232,5 @@ public class CommitsPaneViewModel : Tool
 	{
 		if (!row.IsUncommitted && row.Commit.Sha.Length > 0)
 			workspace.Scopes.GoToCommitAsync(row.Commit.Sha).HandleExceptions();
-	}
-
-	public void OpenCommitOnHost(CommitRow row)
-	{
-		if (!row.IsUncommitted && row.Commit.Sha.Length > 0)
-			workspace.OpenCommitOnHostAsync(row.Commit.Sha).HandleExceptions();
 	}
 }

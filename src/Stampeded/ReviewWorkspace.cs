@@ -1694,6 +1694,20 @@ public sealed class ReviewWorkspace(string repoPath, IPullRequestHost host)
 		return ExternalTool.RunAsync(tool, args, RepoPath);
 	}
 
+	/// <summary>
+	/// Shows a folder in the desktop's file manager. Kept apart from opening a URL because the
+	/// folder can be one the change under review named: cmd's start would read an ampersand in
+	/// it as a second command, and macOS launches a folder called something.app - so Explorer
+	/// gets the path itself, and Finder is asked to reveal rather than open.
+	/// </summary>
+	public Task OpenFolderAsync(string path)
+	{
+		// Explorer answers 1 after opening the window it was asked for.
+		return OperatingSystem.IsWindows() ? ExternalTool.RunAsync("explorer", [path], RepoPath, okExitCodes: [0, 1])
+			: OperatingSystem.IsMacOS() ? ExternalTool.RunAsync("open", ["-R", path], RepoPath)
+			: ExternalTool.RunAsync("xdg-open", [path], RepoPath);
+	}
+
 	/// <summary>Opens a commit on the host in the browser.</summary>
 	public Task<string> OpenCommitOnHostAsync(string sha)
 		=> OpenOnHostAsync(Host.CommitUrlAsync(sha));
