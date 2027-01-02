@@ -41,6 +41,10 @@ The trick: this isn't old head against new head. The work you already read is re
 the new base as a tree, and the new head is diffed against that. The window stays orange for
 as long as you're in this scope.
 
+If the new base touched the same lines you had read, the replay conflicts. For those
+lines the base's version is used, so they can show more than the author's edits. The line at the
+top says how many files that affects.
+
 **Review > Last Pass Was** lets you pick what counts as your last pass: the last file you
 ticked off (the default, because opening a review isn't the same as reading it), your last
 submitted review, or the last time you opened it.

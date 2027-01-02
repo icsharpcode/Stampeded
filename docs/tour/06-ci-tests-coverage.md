@@ -25,6 +25,10 @@ stays out of it. Failures are listed above the live output; double-click one to 
 frame it failed in. The command line is yours to edit if you want a filter or a different
 solution.
 
+The command it starts with is for repositories whose `global.json` selects
+Microsoft.Testing.Platform. With the classic runner, VSTest, change it to
+`test YourSolution.slnx --logger trx`.
+
 ## 3. Coverage
 
 **Tools > Run + Coverage**, then open `src/Corral/Herd.cs`.
