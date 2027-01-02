@@ -231,21 +231,4 @@ public static class Images
 		"field" => Field,
 		_ => null,
 	};
-
-	/// <summary>Icon for a change-map member kind (Roslyn TypeKind/SymbolKind names).</summary>
-	public static IImage? ForMemberKind(string kind) => kind switch {
-		"Class" or "Error" => Class,
-		"Struct" => Struct,
-		"Interface" => Interface,
-		"Enum" => Enum,
-		"Delegate" => Delegate,
-		"Method" => Method,
-		"Constructor" => Constructor,
-		"Operator" => Operator,
-		"Property" => Property,
-		"Indexer" => Indexer,
-		"Event" => Event,
-		"Field" => Field,
-		_ => null,
-	};
 }

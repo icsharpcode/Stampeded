@@ -81,31 +81,34 @@ pane set is small and closed.
 
 ```
 Root (IRootDock)
-+- mainLayout: ProportionalDock, Horizontal
-   +- leftDock: ProportionalDock (Proportion 0.2, Vertical)
-   |  \- filesDock: ToolDock "FilesDock", Alignment.Left
-   |     \- Explorer*, Structure, Map                      (* active)
-   +- ProportionalDockSplitter
-   \- rightSide: ProportionalDock, Vertical
+\- split, side by side
+   +- strip "FilesDock", left edge, 0.2
+   |  \- Explorer*, Structure                              (* active)
+   \- split, one above the other
       +- Documents: DocumentDock "Documents", IsCollapsable = false
-      +- ProportionalDockSplitter
-      \- bottomDock: ToolDock "BottomDock", Alignment.Bottom, Proportion 0.28
-         \- References*, CallGraph, Comments, Commits, History,
-            Checks, MergeQueue, Tests, Run, Log
+      \- strip "BottomDock", bottom edge, 0.28
+         \- References*, Comments, Commits, History, Checks, Tests
+
+hidden: CallGraph, MergeQueue, Run, Log
 ```
 
-Pane ids: `Explorer`, `Map`, `Structure`, `References`, `CallGraph`, `Comments`, `Commits`,
-`History`, `Checks`, `MergeQueue`, `Tests`, `Run`, `Log`.
-
-Each pane is recorded in `panes: Dictionary<string, (Tool Pane, ToolDock Home)>`:
+That is `Default`, a `PaneLayout` (`Stampeded.Core/Infra`), and a saved layout is another one:
+`Build` makes the window from either. A hidden pane exists and does its work all the same; it is
+only in no strip. Each has a command that shows it, and all are under View > Panes.
 
 ```csharp
 public T? Pane<T>(string id) where T : Tool
 public void ShowPane(string id)
 ```
 
-`ShowPane` re-adds the pane to its **home** dock when it is nowhere in the layout (`FindDockable`
-walks `RootDock` and every floating `Window.Layout`), then activates and focuses it.
+`ShowPane` puts a pane that is not in the window back into its strip, and makes the strip again when
+it went with its last pane. Then it activates and focuses the pane.
+
+`Save` writes `layout.json` when the workspace shuts down: on closing the window and on switching to
+another repository. `PaneLayout.Parse` refuses what no window can be built from and drops panes this
+version does not have; a pane docked as a tab among the documents is saved there; one the file does not mention goes to its default place. **Floating windows
+are not restored**: their panes come back in their strips. View > Panes > Reset Layout goes back to
+`Default` without closing what is open.
 
 ### Documents
 
@@ -657,6 +660,7 @@ read is a preference that was never set.
 | `zoom.txt` | `ZoomPreference` | the zoom, clamped on load |
 | `window.txt` | `WindowPlacement` | `x y w h normal\|maximized` |
 | `recent-repos.txt` | `RecentRepos` | up to 10 paths, existing directories only |
+| `layout.json` | `StampededDockFactory` | how the window is divided and which panes are in it |
 | `tab-rows.txt` | `TabRowsPreference` | `multi` / `single` |
 | `diff-layout.txt` | `DiffLayoutPreference` | `side-by-side` / `unified` |
 | `word-wrap.txt` | `WordWrapPreference` | `on` / `off`; the unified diff only - side by side stays one row per line so its panes align |
@@ -748,7 +752,6 @@ needs nothing more.
 | **Explorer** (`Explorer`) | scope header + **hosts `PrFilesPaneView` and `FileBrowserPaneView`** in a 2:3 split | `workspace.Scopes`, `ReviewChanged` | enter/step/exit commit scope, since-last-pass + baseline dropdown, VS Code, open PR, open Review doc, reload, close review |
 | **PR files** (in Explorer) | tree of changed files, compacted single-child directory runs; per row: change marker, name, +/- counts, comment badge (amber open / green settled), `new!` since-last-pass, coverage badge, viewed checkbox | `workspace.ReadingOrder`, `Store.IsViewed`, `Comments`, `Coverage` | selection opens the file; Toggle Viewed; `TestsFirst` checkbox |
 | **File browser** (in Explorer) | `SharpTreeView` over the head worktree, lazily enumerated, skipping `bin/obj/.git/.vs/node_modules` | `workspace.WorktreePath`, rebuilt on `SemanticsChanged` | double-click opens a source view; `RevealAsync` follows the active document |
-| **Change map** (`Map`) | project -> file -> member, coloured by kind | `workspace.ChangeMap` | click jumps |
 | **Structure** (`Structure`) | outline of the **active** diff, members tinted by how much of their range the change touches | `GetOutlineAsync(relPath, sideText)` - the *text on screen* | double-click jumps |
 | **References** (`References`) | find-references hits, `*` marking hits on changed lines; also narrates semantic load state | `ReferencesAvailable`, `SemanticsChanged` | double-click opens |
 | **Call graph** (`CallGraph`) | member -> `Incoming calls` / `Outgoing calls` buckets (lazily loaded, placeholder row holds the expander open) + per-call-site rows | `GetCallsAsync`, rooted by `CallGraphRequested` | "Only members this review changes" checkbox re-roots the tree, since children are fetched once per node |

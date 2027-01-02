@@ -62,17 +62,15 @@ Caret on `Summarize`, then **Navigate > Call Graph from Caret**.
 Incoming and outgoing calls, expandable level by level. Tick **Only members this review
 changes** to cut the graph down to the part the pull request is actually about.
 
-## 7. Structure and Map
+## 7. Structure and changed members
 
-Two more panes share the Explorer's corner. **Structure** is the outline of the file in
-front, with the members the change touches tinted:
+**Structure** shares the Explorer's corner. It is the outline of the file in front,
+with the members the change touches tinted:
 
 ![The outline of the file in front](images/02-07-structure.png)
 
-**Map** lists every changed member of the pull request, grouped by file - green for added,
+The Overview's **Changed members** section lists those of the whole pull request - green for added,
 blue for modified, red for removed. One look tells you this change drops a method, adds an
-enum and rewrites one function, before you've read a line of it:
-
-![Every changed member of the pull request](images/02-08-change-map.png)
+enum and rewrites one function, before you've read a line of it.
 
 Next: [Read it commit by commit](03-commit-by-commit.md)

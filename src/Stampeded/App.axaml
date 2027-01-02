@@ -16,6 +16,10 @@
   <NativeMenu.Menu>
     <NativeMenu />
   </NativeMenu.Menu>
+  <!-- For every window, since a pane dragged out of the main one is in a window of its own. -->
+  <Application.DataTemplates>
+    <local:ViewLocator />
+  </Application.DataTemplates>
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>

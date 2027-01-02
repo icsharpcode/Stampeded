@@ -9,9 +9,6 @@
         Title="{Binding WindowTitle}"
         Icon="/Assets/Stampeded.ico"
         Width="1200" Height="800">
-  <Window.DataTemplates>
-    <local:ViewLocator />
-  </Window.DataTemplates>
   <!-- The menu bar is this app's index of what can be done, so it holds every command a
        reviewer has - including the ones whose fast path is a pane button or a context menu.
        The order is the order of the work: pick the change and decide about it, walk it,
@@ -196,7 +193,6 @@
           <NativeMenuItem Header="Panes">
             <NativeMenu>
               <NativeMenuItem Header="Explorer" CommandParameter="Explorer" Click="OnShowPane" />
-              <NativeMenuItem Header="Change Map" CommandParameter="Map" Click="OnShowPane" />
               <NativeMenuItem Header="Structure" CommandParameter="Structure" Click="OnShowPane" />
               <NativeMenuItem Header="References" CommandParameter="References" Click="OnShowPane" />
               <NativeMenuItem Header="Call Graph" CommandParameter="CallGraph" Click="OnShowPane" />
@@ -208,6 +204,9 @@
               <NativeMenuItem Header="History" CommandParameter="History" Click="OnShowPane" />
               <NativeMenuItem Header="Run" CommandParameter="Run" Click="OnShowPane" />
               <NativeMenuItem Header="Log" CommandParameter="Log" Click="OnShowPane" />
+              <NativeMenuItemSeparator />
+              <NativeMenuItem Header="Reset Layout" Click="OnResetLayout"
+                              ToolTip="Put every pane back where it is by default. What is open stays open." />
             </NativeMenu>
           </NativeMenuItem>
           <!-- Keyed by the theme's own name, which is also what the click hands on. -->

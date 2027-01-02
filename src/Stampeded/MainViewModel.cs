@@ -8,7 +8,8 @@ namespace Stampeded;
 
 public partial class MainViewModel : ObservableObject
 {
-	public IRootDock Layout { get; }
+	[ObservableProperty]
+	IRootDock layout;
 
 	public BusyTracker Busy { get; }
 
@@ -171,8 +172,7 @@ public partial class MainViewModel : ObservableObject
 		Busy = workspace.Busy;
 		App.Workspace = workspace;
 		var factory = new StampededDockFactory(workspace);
-		Layout = factory.CreateLayout();
-		factory.InitLayout(Layout);
+		layout = factory.Open();
 		workspace.Factory = factory;
 		workspace.Documents = factory.Documents;
 		workspace.OpenStart();
@@ -193,6 +193,12 @@ public partial class MainViewModel : ObservableObject
 		UpdateStats();
 		UpdateTitle();
 		RefreshReviewState();
+	}
+
+	public void ResetLayout()
+	{
+		if (App.Workspace?.Factory is { } factory)
+			Layout = factory.Reset();
 	}
 
 	/// <summary>Reads the review's state in one place, on the events that can change it. The

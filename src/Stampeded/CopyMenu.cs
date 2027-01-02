@@ -205,7 +205,6 @@ static class CopyMenu
 		CallSiteNode node => Location(node.Site.RelPath, node.Site.Line, node.Site.OldSide),
 		CallMemberNode node => [.. Items(("Name", node.Item.Node.Display)), .. Location(node.Item.RelPath, node.Item.Node.Line, node.Item.OldSide)],
 		StructureNode node => [.. Items(("Name", node.Text as string)), .. Location(node.RelPath, node.BlobLine, node.OldSide)],
-		MapNode { Entry: { } entry } => [.. Items(("Name", entry.Display)), .. Location(entry.RelPath, entry.Line, entry.OldSide)],
 		MemberRow { Entry: { } entry } => [.. Items(("Name", entry.Display)), .. Location(entry.RelPath, entry.Line, entry.OldSide)],
 		FileCostRow row => File(PathCopy.ForRelative(row.Path)),
 		TestRow row => Items(("Test Name", row.Result.TestName), ("Error Message", row.Result.ErrorMessage)),
